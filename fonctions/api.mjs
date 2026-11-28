@@ -324,30 +324,41 @@ async function sendPasswordChangedEmail(email) {
     `Le mot de passe de ton compte KAY-store.com vient d’être modifié et tes autres connexions ont été fermées.\n\nSi c’est bien toi, tu n’as rien à faire. Sinon, demande vite une nouvelle réinitialisation sur le site et écris-nous à ${ADMIN_EMAIL}.`,
     `<p>Le mot de passe de ton compte KAY-store.com vient d’être modifié et tes autres connexions ont été fermées.</p><p>Si c’est bien toi, tu n’as rien à faire. Sinon, demande vite une nouvelle réinitialisation sur le site et écris-nous à ${ADMIN_EMAIL}.</p>`);
 }
-async function notifyAdminOrder(order) {
-  if (!process.env.RESEND_API_KEY) return;
-  const lines = order.items.map(i => `- ${i.name} (${i.size}) x${i.qty} : ${i.total} FC`).join('\n');
+// E-mail à la boutique, via Brevo (gratuit : 300 e-mails/jour) : un message à chaque nouvelle commande, un autre quand le paiement est confirmé.
+// Destinataire : ORDER_NOTIFY_EMAIL (variable d'environnement), sinon ADMIN_EMAIL. Ne bloque jamais la commande.
+const orderNotifyTo = () => { const e = (process.env.ORDER_NOTIFY_EMAIL || '').trim().toLowerCase(); return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : ADMIN_EMAIL; };
+async function notifyAdminOrder(orderId, kind = 'new') {
   try {
-    await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: process.env.MAIL_FROM || 'onboarding@resend.dev',
-        to: ADMIN_EMAIL,
-        subject: `Nouvelle commande ${order.ref} — ${order.total} FC${order.paymentMethod === 'cash' ? ' (espèces à la réception)' : ''}`,
-        text: `Client : ${order.customerName}\nE-mail : ${order.email}\nTéléphone : ${order.phone}\nLivraison : ${order.address}\n\n${lines}\n\nTotal : ${order.total} FC`
-      })
-    });
-  } catch (e) { errLog(e); }
+    const o = (await pool.query('SELECT * FROM orders WHERE id=$1', [orderId])).rows[0]; if (!o) return;
+    const pay = (await pool.query("SELECT provider, amount FROM payments WHERE order_id=$1 AND status='success' ORDER BY updated_at DESC LIMIT 1", [orderId])).rows[0];
+    const all = Array.isArray(o.items) ? o.items : [], act = all.filter(i => !i.cancelled);
+    const ref = o.id.slice(0, 8).toUpperCase(), fc = n => `${Number(n).toLocaleString('fr-FR')} FC`;
+    const itemsTotal = all.reduce((a, i) => a + Number(i.total || 0), 0), delivery = Math.max(0, Number(o.total) - itemsTotal);
+    const cash = o.payment_method === 'cash', paid = kind === 'paid';
+    const when = new Date(Number(o.created_at)).toLocaleString('fr-FR', { timeZone: 'Africa/Lubumbashi', dateStyle: 'short', timeStyle: 'short' });
+    const payTxt = paid ? `PAIEMENT CONFIRMÉ${pay ? ' par ' + (PROVIDER_LABELS[pay.provider] || pay.provider) : ''} : ${fc(pay ? pay.amount : o.total)}`
+      : cash ? `Espèces à la réception : ${fc(o.total)} à encaisser auprès du client` : 'Mobile Money : paiement en attente de confirmation';
+    const subject = paid ? `Paiement confirmé — commande ${ref} — ${fc(o.total)}` : `Nouvelle commande ${ref} — ${fc(o.total)}${cash ? ' (espèces à la réception)' : ''}`;
+    const wa = String(o.whatsapp || '').trim();
+    const lines = act.map(i => `- ${i.name} (taille ${i.size}) x${i.qty} : ${fc(i.total)}`);
+    const text = `${paid ? 'Le paiement de la commande' : 'Nouvelle commande'} ${ref} (${when})\n\nCLIENT\nNom : ${o.customer_name}\nE-mail : ${o.customer_email}\nTéléphone : ${o.phone}${wa ? '\nWhatsApp : +' + wa.replace(/^\+/, '') : ''}\nLivraison : ${o.address}\n\nARTICLES\n${lines.join('\n')}\n\nSous-total articles : ${fc(itemsTotal)}\nLivraison : ${delivery > 0 ? fc(delivery) : 'offerte'}\nTOTAL : ${fc(o.total)}\n\nPAIEMENT\n${payTxt}`;
+    const html = `<h2 style="margin:0 0 4px">${paid ? 'Paiement confirmé' : 'Nouvelle commande'} ${escH(ref)}</h2><p style="margin:0 0 16px;color:#666">${escH(when)}</p>`
+      + `<h3 style="margin:16px 0 4px">Client</h3><p style="margin:0">${escH(o.customer_name)}<br>${escH(o.customer_email)}<br>Tél. : ${escH(o.phone)}${wa ? '<br>WhatsApp : +' + escH(wa.replace(/^\+/, '')) : ''}<br>Livraison : ${escH(o.address)}</p>`
+      + `<h3 style="margin:16px 0 4px">Articles</h3><ul style="margin:0;padding-left:18px">${act.map(i => `<li>${escH(i.name)} (taille ${escH(i.size)}) × ${Number(i.qty)} — ${fc(i.total)}</li>`).join('')}</ul>`
+      + `<p style="margin:12px 0 0">Sous-total articles : ${fc(itemsTotal)}<br>Livraison : ${delivery > 0 ? fc(delivery) : 'offerte'}<br><strong>Total : ${fc(o.total)}</strong></p>`
+      + `<h3 style="margin:16px 0 4px">Paiement</h3><p style="margin:0"><strong>${escH(payTxt)}</strong></p>`;
+    await Promise.race([brevoSend(orderNotifyTo(), subject, text, html), new Promise((_, rej) => setTimeout(() => rej(new Error('délai e-mail dépassé')), 8000))]);
+  } catch (e) { errLog(e, 'admin_order_email'); }
 }
 // Réglages modifiables depuis l'administration (sans redéploiement) : article d'accueil, WhatsApp, e-mail de contact.
 const SETTINGS_KEY = 'site';
-const SETTINGS_DEFAULTS = { heroPrice: 19500, heroFront: '', heroBack: '', heroColor: '#2B3BFF', heroInk: '#FFFFFF', heroPrint: 'block', whatsapp: '243906049174', contactEmail: 'outfitshirt@gmail.com', texts: {}, codEnabled: true, deliveryFee: 6000, freeDeliveryThreshold: 200000 };
+const SETTINGS_DEFAULTS = { heroPrice: 19500, heroFront: '', heroBack: '', heroColor: '#2B3BFF', heroInk: '#FFFFFF', heroPrint: 'block', whatsapp: '243906049174', contactEmail: 'support@kay-store.com', texts: {}, codEnabled: true, deliveryFee: 6000, freeDeliveryThreshold: 200000 };
 const PRINTS = ['blank', 'block', 'wave', 'campus', 'stripes', 'plain'];
 function settingsFromValue(v) {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {}, out = { ...SETTINGS_DEFAULTS };
   for (const k of Object.keys(SETTINGS_DEFAULTS)) if (typeof o[k] === typeof SETTINGS_DEFAULTS[k]) out[k] = o[k];
   out.texts = cleanTexts(o.texts);
+  if (out.contactEmail === 'outfitshirt@gmail.com') out.contactEmail = SETTINGS_DEFAULTS.contactEmail; // ancienne adresse de contact : remplacée par la nouvelle
   if (out.whatsapp === '243979237585') out.whatsapp = SETTINGS_DEFAULTS.whatsapp; // ancien numéro saisi par erreur : remplacé par le bon
   return out;
 }
@@ -801,6 +812,7 @@ async function applyPaymentState(paymentId, next, info = {}) {
 }
 async function notifyPaymentSuccess(p) {
   try { await sendOrderConfirmation(p.order_id); } catch (e) { errLog(e, 'payment_success_email'); }
+  await notifyAdminOrder(p.order_id, 'paid');
 }
 // Vérification serveur à serveur auprès de l'opérateur : SEULE source de vérité pour passer un paiement en « réussi ».
 async function verifyPayment(p, reason) {
@@ -1667,7 +1679,7 @@ export default async function handler(req) {
             await client.query('COMMIT'); }
           catch(e) { try { await client.query('ROLLBACK'); } catch { destroy=true; } throw e; }
           finally { client.release(destroy); } }
-        await notifyAdminOrder({ref:id.slice(0,8).toUpperCase(),customerName:fullName,email:auth.row.email,phone,address,items,total,paymentMethod:payMethod});
+        await notifyAdminOrder(id,'new');
         if(payMethod==='cash') { await logOrderEvent(id,'order','Commande à payer en espèces à la réception'); await sendOrderConfirmation(id); }
         return json({ok:true,ref:id.slice(0,8).toUpperCase(),total,paymentMethod:payMethod},201,cookies);
       }
