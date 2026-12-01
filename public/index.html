@@ -475,21 +475,26 @@
       <button id="forgotPasswordBtn" type="button" class="w-full text-sm underline text-muted">Mot de passe oublié ?</button>
     </form>
     <form id="forgotPasswordForm" class="hidden mt-5 space-y-3" novalidate>
-      <p class="text-sm text-muted">Indique l’adresse e-mail de ton compte. Si un compte correspond, tu recevras un lien valable 30 minutes.</p>
+      <p class="text-sm text-muted">Indique l’adresse e-mail de ton compte. Tu recevras un code de vérification à 6 chiffres, valable 10 minutes.</p>
       <label for="forgotEmail" class="block text-sm font-semibold">Adresse e-mail</label>
       <input id="forgotEmail" type="email" required maxlength="254" autocomplete="email" class="w-full h-12 px-4 rounded-xl bg-surface border border-line" placeholder="ton@email.com">
       <p id="forgotMessage" class="text-sm font-semibold" role="status" aria-live="polite"></p>
-      <button id="forgotSubmit" type="submit" class="w-full h-12 rounded-full bg-inv text-invink font-bold">Envoyer le lien</button>
+      <button id="forgotSubmit" type="submit" class="w-full h-12 rounded-full bg-inv text-invink font-bold">Envoyer le code</button>
       <button id="forgotBackBtn" type="button" class="w-full text-sm underline">Retour à la connexion</button>
     </form>
     <form id="resetPasswordForm" class="hidden mt-5 space-y-3" novalidate>
-      <p class="text-sm text-muted">Choisis un nouveau mot de passe. Le lien est valable 30 minutes et ne peut être utilisé qu’une fois.</p>
+      <p class="text-sm text-muted">Saisis le code reçu par e-mail, puis choisis ton nouveau mot de passe. Le code expire dans 10 minutes et ne peut être utilisé qu’une seule fois.</p>
+      <p id="resetEmailLabel" class="text-sm font-semibold"></p>
+      <input id="resetEmail" type="hidden">
+      <label for="resetCode" class="block text-sm font-semibold">Code de vérification</label>
+      <input id="resetCode" type="text" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" class="w-full h-12 px-4 rounded-xl bg-surface border border-line text-center tracking-[0.4em] text-xl font-bold" placeholder="000000">
       <label for="resetNewPassword" class="block text-sm font-semibold">Nouveau mot de passe</label>
       <input id="resetNewPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password" class="w-full h-12 px-4 rounded-xl bg-surface border border-line" placeholder="12 caractères minimum">
       <label for="resetConfirmPassword" class="block text-sm font-semibold">Confirmer le mot de passe</label>
       <input id="resetConfirmPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password" class="w-full h-12 px-4 rounded-xl bg-surface border border-line">
       <p id="resetMessage" class="text-sm font-semibold" role="status" aria-live="polite"></p>
-      <button id="resetSubmit" type="submit" class="w-full h-12 rounded-full bg-inv text-invink font-bold">Changer le mot de passe</button>
+      <button id="resetSubmit" type="submit" class="w-full h-12 rounded-full bg-inv text-invink font-bold">Vérifier le code et changer le mot de passe</button>
+      <button id="resetBackBtn" type="button" class="w-full text-sm underline">Retour</button>
     </form>
     <div id="accountSignedIn" class="hidden mt-5 space-y-3"><button type="button" id="myOrdersTab" class="w-full h-10 rounded-full border-2 border-line font-semibold">Commandes</button><section id="myOrdersPanel" class="hidden border border-line rounded-xl p-3"><h3 class="font-bold mb-2">Suivi de mes commandes</h3><div id="myOrdersList" class="space-y-3 text-sm"></div></section><p id="accountWelcome" class="font-semibold"></p><p id="accountEmailShown" class="text-sm text-muted"></p><form id="profileForm" class="space-y-3 border-t border-line pt-4" novalidate>
       <h3 class="font-bold">Mes informations</h3>
@@ -1067,22 +1072,44 @@
   });
   $('#forgotBackBtn').addEventListener('click', () => { $('#forgotPasswordForm').classList.add('hidden'); $('#accountForm').classList.remove('hidden'); $('#accountTabs').classList.remove('hidden'); setAccountMode('login'); });
   $('#forgotPasswordForm').addEventListener('submit', async e => {
-    e.preventDefault(); const b=$('#forgotSubmit'); b.disabled=true; $('#forgotMessage').textContent='Envoi en cours…';
-    try { const r=await fetch('/api/forgot-password',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('#forgotEmail').value.trim()})}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.message||'Impossible d’envoyer la demande. Réessaie plus tard.'); $('#forgotMessage').textContent=d.message||'Si un compte correspond à cette adresse, un e-mail de réinitialisation sera envoyé.'; $('#forgotMessage').className='text-sm font-semibold text-accent'; }
-    catch(err){$('#forgotMessage').textContent=err.message;$('#forgotMessage').className='text-sm font-semibold text-red-500';} finally {b.disabled=false;}
+    e.preventDefault(); const b=$('#forgotSubmit'); b.disabled=true; $('#forgotMessage').textContent='Envoi du code en cours…';
+    try {
+      const email=$('#forgotEmail').value.trim();
+      const r=await fetch('/api/forgot-password',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({email})});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok) throw new Error(d.message||'Impossible d’envoyer le code. Réessaie plus tard.');
+      $('#resetEmail').value=email;
+      $('#resetEmailLabel').textContent='Code envoyé à : '+email;
+      $('#forgotPasswordForm').classList.add('hidden'); $('#resetPasswordForm').classList.remove('hidden');
+      $('#accountTitle').textContent='Vérifier ton adresse e-mail';
+      $('#accountIntro').textContent='Entre le code reçu pour définir un nouveau mot de passe.';
+      $('#resetMessage').textContent=d.message||'Si un compte correspond à cette adresse, un code sera envoyé par e-mail.';
+      $('#resetMessage').className='text-sm font-semibold text-accent';
+      $('#resetCode').focus();
+    } catch(err) {
+      $('#forgotMessage').textContent=err.message; $('#forgotMessage').className='text-sm font-semibold text-red-500';
+    } finally { b.disabled=false; }
   });
-  const resetToken = new URLSearchParams(location.search).get('resetToken');
-  if (resetToken) {
-    history.replaceState({}, '', location.pathname);
-    $('#accountDialog').showModal(); $('#accountTabs').classList.add('hidden'); $('#accountForm').classList.add('hidden'); $('#forgotPasswordForm').classList.add('hidden'); $('#resetPasswordForm').classList.remove('hidden');
-    $('#accountTitle').textContent='Choisir un nouveau mot de passe'; $('#accountIntro').textContent='Réinitialisation sécurisée de ton compte.';
-  }
+  $('#resetBackBtn').addEventListener('click', () => {
+    $('#resetPasswordForm').classList.add('hidden'); $('#forgotPasswordForm').classList.remove('hidden');
+    $('#resetMessage').textContent=''; $('#accountTitle').textContent='Mot de passe oublié';
+  });
   $('#resetPasswordForm').addEventListener('submit', async e => {
-    e.preventDefault(); const pw=$('#resetNewPassword').value, confirmPw=$('#resetConfirmPassword').value, b=$('#resetSubmit');
+    e.preventDefault();
+    const pw=$('#resetNewPassword').value, confirmPw=$('#resetConfirmPassword').value, b=$('#resetSubmit');
     if(pw!==confirmPw){$('#resetMessage').textContent='Les deux mots de passe ne correspondent pas.';$('#resetMessage').className='text-sm font-semibold text-red-500';return;}
-    b.disabled=true; $('#resetMessage').textContent='Modification en cours…';
-    try { const r=await fetch('/api/reset-password',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:resetToken,password:pw})}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.message||'Lien invalide ou expiré.'); $('#resetMessage').textContent=d.message||'Mot de passe modifié. Tu peux maintenant te connecter.'; $('#resetMessage').className='text-sm font-semibold text-accent'; $('#resetPasswordForm').reset(); history.replaceState({},'',location.pathname); setTimeout(()=>{ $('#resetPasswordForm').classList.add('hidden'); $('#accountForm').classList.remove('hidden'); $('#accountTabs').classList.remove('hidden'); setAccountMode('login'); },1800); }
-    catch(err){$('#resetMessage').textContent=err.message;$('#resetMessage').className='text-sm font-semibold text-red-500';} finally {b.disabled=false;}
+    b.disabled=true; $('#resetMessage').textContent='Vérification et modification en cours…';
+    try {
+      const r=await fetch('/api/reset-password',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('#resetEmail').value,code:$('#resetCode').value.trim(),password:pw})});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok) throw new Error(d.message||'Code invalide ou expiré.');
+      $('#resetMessage').textContent=d.message||'Mot de passe modifié. Tu peux maintenant te connecter.';
+      $('#resetMessage').className='text-sm font-semibold text-accent';
+      $('#resetPasswordForm').reset(); $('#resetEmail').value='';
+      setTimeout(()=>{ $('#resetPasswordForm').classList.add('hidden'); $('#accountForm').classList.remove('hidden'); $('#accountTabs').classList.remove('hidden'); setAccountMode('login'); },1800);
+    } catch(err) {
+      $('#resetMessage').textContent=err.message; $('#resetMessage').className='text-sm font-semibold text-red-500';
+    } finally { b.disabled=false; }
   });
   $('#accountForm').addEventListener('submit', async e => {
     e.preventDefault(); accountMessage('');
