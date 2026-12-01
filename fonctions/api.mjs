@@ -304,18 +304,18 @@ async function brevoSend(email, subject, textContent, htmlContent) {
   const response = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
     headers: { 'api-key': apiKey, 'Content-Type': 'application/json', 'Accept': 'application/json' },
-    body: JSON.stringify({ sender: { email: senderEmail, name: 'KAY-store.com' }, to: [{ email }], subject, textContent, htmlContent })
+    body: JSON.stringify({ sender: { email: senderEmail, name: process.env.BREVO_SENDER_NAME || 'KAY-store' }, to: [{ email }], subject, textContent, htmlContent })
   });
   if (!response.ok) {
     const details = (await response.text()).slice(0, 500);
     throw new Error(`Échec de l’envoi Brevo (${response.status}) : ${details}`);
   }
 }
-async function sendPasswordResetEmail(email, resetUrl) {
+async function sendPasswordResetCodeEmail(email, code) {
   return brevoSend(email,
-    'Réinitialisation de ton mot de passe KAY-store.com',
-    `Tu as demandé à réinitialiser ton mot de passe KAY-store.com. Ouvre ce lien dans les 30 minutes : ${resetUrl}\n\nSi tu n’as pas fait cette demande, ignore cet e-mail.`,
-    `<p>Tu as demandé à réinitialiser ton mot de passe KAY-store.com.</p><p><a href=\"${resetUrl}\">Choisir un nouveau mot de passe</a></p><p>Ce lien expire dans 30 minutes. Si tu n’as pas fait cette demande, ignore cet e-mail.</p>`);
+    'Ton code de réinitialisation KAY-store',
+    `Tu as demandé à réinitialiser le mot de passe de ton compte KAY-store.\n\nTon code de vérification est : ${code}\n\nCe code expire dans 10 minutes et ne peut être utilisé qu’une seule fois. Si tu n’as pas fait cette demande, ignore cet e-mail.`,
+    `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#222"><h2>Réinitialisation du mot de passe</h2><p>Tu as demandé à réinitialiser le mot de passe de ton compte KAY-store.</p><p style="font-size:30px;font-weight:700;letter-spacing:8px">${code}</p><p>Ce code expire dans <strong>10 minutes</strong> et ne peut être utilisé qu’une seule fois.</p><p>Si tu n’as pas fait cette demande, ignore cet e-mail.</p></div>`);
 }
 // Alerte de sécurité envoyée au propriétaire du compte une fois le mot de passe changé (ne contient aucun lien ni secret).
 async function sendPasswordChangedEmail(email) {
@@ -1224,41 +1224,53 @@ export default async function handler(req) {
       case '/api/forgot-password': {
         if(!allow('forgot-ip:'+ip,8,HOUR)) throw new HttpError(429,'rate_limited','Trop de demandes. Réessaie plus tard.');
         const b=await readJson(req), email=normEmail(b.email);
-        if(!emailOk(email)) return json({ok:true,message:'Si un compte correspond à cette adresse, un e-mail de réinitialisation sera envoyé.'});
-        if(!allow('forgot-email:'+sha256(email),3,HOUR)) return json({ok:true,message:'Si un compte correspond à cette adresse, un e-mail de réinitialisation sera envoyé.'});
+        const generic={ok:true,message:'Si un compte correspond à cette adresse, un code de vérification sera envoyé par e-mail.'};
+        if(!emailOk(email)) return json(generic);
+        if(!allow('forgot-email:'+sha256(email),3,HOUR)) return json(generic);
         const {rows}=await pool.query('SELECT id,email,account_blocked FROM users WHERE email=$1',[email]);
         const user=rows[0];
         if(user&&user.account_blocked!==true){
-          const rawToken=token(), now=Date.now(), expiresAt=now+30*MIN;
-          // Délai de 60 s entre deux demandes pour le même compte (vérifié en base, donc valable entre toutes les instances) : évite le spam d'e-mails.
+          const now=Date.now(), expiresAt=now+10*MIN;
+          // Délai vérifié en base et partagé entre les instances Netlify.
           const recent=await pool.query('SELECT 1 FROM password_reset_tokens WHERE user_id=$1 AND created_at>$2 LIMIT 1',[user.id,now-RESET_COOLDOWN_MS]);
-          if(recent.rowCount) return json({ok:true,message:'Si un compte correspond à cette adresse, un e-mail de réinitialisation sera envoyé.'});
+          if(recent.rowCount) return json(generic);
           await pool.query('DELETE FROM password_reset_tokens WHERE user_id=$1 OR expires_at<=$2',[user.id,now]);
-          await pool.query('INSERT INTO password_reset_tokens (token_hash,user_id,expires_at,created_at) VALUES ($1,$2,$3,$4)',[sha256(rawToken),user.id,expiresAt,now]);
-          const base=(process.env.SITE_URL||'https://outfit-sshirt.netlify.app').replace(/\/$/,'');
-          const resetUrl=`${base}/?resetToken=${encodeURIComponent(rawToken)}`;
-          try { await sendPasswordResetEmail(user.email,resetUrl); }
-          catch(e) { errLog(e); await pool.query('DELETE FROM password_reset_tokens WHERE token_hash=$1',[sha256(rawToken)]); }
+          const code=String(crypto.randomInt(100000,1000000));
+          const salt=crypto.randomBytes(16).toString('hex');
+          const storedHash=`${salt}:${sha256(`${salt}:${code}`)}`;
+          await pool.query('INSERT INTO password_reset_tokens (token_hash,user_id,expires_at,created_at) VALUES ($1,$2,$3,$4)',[storedHash,user.id,expiresAt,now]);
+          try { await sendPasswordResetCodeEmail(user.email,code); }
+          catch(e) {
+            errLog(e,'password_reset_code_email');
+            await pool.query('DELETE FROM password_reset_tokens WHERE token_hash=$1',[storedHash]);
+            throw new HttpError(503,'email_unavailable','Impossible d’envoyer le code pour le moment. Réessaie plus tard.');
+          }
         }
-        return json({ok:true,message:'Si un compte correspond à cette adresse, un e-mail de réinitialisation sera envoyé.'});
+        return json(generic);
       }
       case '/api/reset-password': {
         if(!allow('reset-ip:'+ip,10,HOUR)) throw new HttpError(429,'rate_limited','Trop de tentatives. Réessaie plus tard.');
-        const b=await readJson(req), rawToken=typeof b.token==='string'?b.token:'', next=typeof b.password==='string'?b.password:'';
-        if(rawToken.length<32||rawToken.length>200) throw new HttpError(400,'invalid_reset_token','Ce lien de réinitialisation est invalide ou expiré.');
-        const found=await pool.query('SELECT pr.token_hash,pr.user_id,pr.expires_at,u.email,u.first_name FROM password_reset_tokens pr JOIN users u ON u.id=pr.user_id WHERE pr.token_hash=$1',[sha256(rawToken)]);
+        const b=await readJson(req), email=normEmail(b.email), code=typeof b.code==='string'?b.code.trim():'', next=typeof b.password==='string'?b.password:'';
+        if(!emailOk(email)||!/^\\d{6}$/.test(code)) throw new HttpError(400,'invalid_reset_code','Code invalide ou expiré. Demande un nouveau code.');
+        if(!allow('reset-code:'+sha256(email),5,15*MIN)) throw new HttpError(429,'rate_limited','Trop de tentatives. Demande un nouveau code plus tard.');
+        const found=await pool.query('SELECT pr.token_hash,pr.user_id,pr.expires_at,u.email,u.first_name FROM password_reset_tokens pr JOIN users u ON u.id=pr.user_id WHERE u.email=$1 ORDER BY pr.created_at DESC LIMIT 1',[email]);
         const reset=found.rows[0];
+        const invalid=()=>new HttpError(400,'invalid_reset_code','Code invalide ou expiré. Demande un nouveau code.');
         if(!reset||Number(reset.expires_at)<=Date.now()) {
           if(reset) await pool.query('DELETE FROM password_reset_tokens WHERE token_hash=$1',[reset.token_hash]);
-          throw new HttpError(400,'invalid_reset_token','Ce lien de réinitialisation est invalide ou expiré.');
+          throw invalid();
         }
+        const [salt,expectedHash]=String(reset.token_hash).split(':');
+        if(!salt||!expectedHash||!safeEqual(sha256(`${salt}:${code}`),expectedHash)) throw invalid();
         const problems=passwordProblems(next,{email:reset.email,firstName:reset.first_name});
         if(problems.length) throw new HttpError(400,'password_policy',problems[0],problems);
         const newHash=await hashPassword(next), client=await pool.connect();
         try {
           await client.query('BEGIN');
-          const locked=await client.query('SELECT user_id,expires_at FROM password_reset_tokens WHERE token_hash=$1 FOR UPDATE',[reset.token_hash]);
-          if(!locked.rowCount||Number(locked.rows[0].expires_at)<=Date.now()) throw new HttpError(400,'invalid_reset_token','Ce lien de réinitialisation est invalide ou expiré.');
+          const locked=await client.query('SELECT token_hash,user_id,expires_at FROM password_reset_tokens WHERE token_hash=$1 FOR UPDATE',[reset.token_hash]);
+          if(!locked.rowCount||Number(locked.rows[0].expires_at)<=Date.now()) throw invalid();
+          const [lockedSalt,lockedExpected]=String(locked.rows[0].token_hash).split(':');
+          if(!safeEqual(sha256(`${lockedSalt}:${code}`),lockedExpected||'')) throw invalid();
           await client.query('UPDATE users SET password_hash=$1,failed_attempts=0,locked_until=0 WHERE id=$2',[newHash,reset.user_id]);
           await client.query('DELETE FROM password_reset_tokens WHERE user_id=$1',[reset.user_id]);
           await client.query('DELETE FROM sessions WHERE user_id=$1',[reset.user_id]);
