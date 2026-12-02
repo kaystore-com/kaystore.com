@@ -49,6 +49,9 @@
   }
   html { font-size: 15px; scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
   body { font-family: 'Instrument Sans', system-ui, sans-serif; background: var(--bg); color: var(--ink); transition: background-color .3s, color .3s; }
+  /* ===== Logo : le K du nom est remplacé par le logo (cercle bleu) ===== */
+  .brand { display: inline-flex; align-items: center; white-space: nowrap; color: var(--ink); }
+  .brand-k { height: 1.15em; width: auto; aspect-ratio: 1238 / 1216; flex: none; margin-right: .06em; }
   .display { font-family: 'Archivo', Impact, sans-serif; font-stretch: 125%; font-weight: 800; letter-spacing: -0.025em; line-height: .92; }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   .glass { background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
@@ -100,6 +103,7 @@
 </style>
 </head>
 <body class="antialiased">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="kay-k" viewBox="16 1 1238 1216"><ellipse cx="635" cy="608.5" rx="619" ry="608" fill="#0000FF"/><polygon fill="#FFFFFF" points="336,293 527,293 527,498 815,230 955,349 717,570 987,859 851,970 527,630 527,935 336,935"/></symbol></svg>
 <div id="siteNotice" class="hidden bg-accent text-white text-center text-sm font-semibold px-4 py-2" role="status"></div>
 
 <div class="bg-accent text-white text-center text-[11px] sm:text-xs font-semibold px-4 py-1.5">Livraison gratuite sur les modèles signalés. Articles à partir de 19&nbsp;500&nbsp;FC.</div>
@@ -111,7 +115,7 @@
       <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
 
-    <a href="#top" class="display text-lg sm:text-xl shrink-0" aria-label="KAY-store.com, accueil">KAY-store<span class="text-accent">.com</span></a>
+    <a href="#top" class="brand display text-lg sm:text-xl shrink-0" aria-label="KAY-STORE, accueil"><svg class="brand-k" viewBox="16 1 1238 1216" aria-hidden="true" focusable="false"><use href="#kay-k"/></svg><span>AY-STORE</span></a>
 
     <nav class="hidden lg:flex items-center gap-7 ml-8 text-[13px] font-semibold" aria-label="Navigation principale">
       <a href="#produits" data-filter="nouveautes" class="navlink hover:text-accent">Nouveautés</a>
@@ -128,21 +132,22 @@
     </form>
 
     <div class="flex items-center ml-auto md:ml-0">
-      <button id="searchToggle" class="md:hidden p-2" aria-label="Rechercher">
+      <button id="searchToggle" class="md:hidden p-1.5 sm:p-2" aria-label="Rechercher">
         <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15.5 15.5l5 5"/></svg>
       </button>
-      <button id="themeBtn" class="p-2 hover:text-accent" aria-label="Passer en mode sombre" aria-pressed="false">
+      <button id="themeBtn" class="p-1.5 sm:p-2 hover:text-accent" aria-label="Passer en mode sombre" aria-pressed="false">
         <svg class="icon-moon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.800A9 9 0 1 1 11.200 3a7 7 0 0 0 9.800 9.800z"/></svg>
         <svg class="icon-sun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg>
       </button>
-      <button id="favBtn" class="relative p-2 hover:text-accent" aria-label="Mes favoris">
+      <button id="favBtn" class="relative p-1.5 sm:p-2 hover:text-accent" aria-label="Mes favoris">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-4.6-9.3-9.1C1.1 8.700 3 5 6.500 5c2 0 3.600 1.100 5.500 3 1.900-1.900 3.500-3 5.500-3C21 5 22.900 8.700 21.300 11.900 19 16.400 12 21 12 21z"/></svg>
         <span id="favCount" class="hidden absolute -top-0.5 -right-0.5 min-w-[1.25rem] h-5 px-1 rounded-full bg-accent text-white text-xs font-bold grid place-items-center">0</span>
       </button>
-      <button id="accountBtn" class="hidden sm:block p-2 hover:text-accent" aria-label="Mon compte">
-        <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.400 3.600-7 8-7s8 2.600 8 7"/></svg>
+      <button id="accountBtn" class="block p-1.5 sm:p-2 hover:text-accent" aria-label="Mon compte">
+        <svg class="sm:hidden" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.400 3.600-7 8-7s8 2.600 8 7"/></svg>
+        <span id="accountBtnLabel" class="hidden sm:inline">Mon compte</span>
       </button>
-      <button id="cartBtn" class="relative p-2 hover:text-accent" aria-label="Ouvrir le panier">
+      <button id="cartBtn" class="relative p-1.5 sm:p-2 hover:text-accent" aria-label="Ouvrir le panier">
         <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.200 11.200a2 2 0 0 1-2 1.800H8.200a2 2 0 0 1-2-1.800L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>
         <span id="cartCount" class="absolute -top-0.5 -right-0.5 min-w-[1.25rem] h-5 px-1 rounded-full bg-accent text-white text-xs font-bold grid place-items-center">0</span>
       </button>
@@ -336,7 +341,7 @@
 <footer class="border-t border-line">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-14 grid md:grid-cols-12 gap-10">
     <div class="md:col-span-5">
-      <a href="#top" class="display text-xl">KAY-store<span class="text-accent">.com</span></a>
+      <a href="#top" class="brand display text-xl" aria-label="KAY-STORE, accueil"><svg class="brand-k" viewBox="16 1 1238 1216" aria-hidden="true" focusable="false"><use href="#kay-k"/></svg><span>AY-STORE</span></a>
       <p class="mt-3 text-muted max-w-xs" data-cms="footerText">Vêtements et accessoires tendance, bonne qualité, petits prix.</p>
       <p class="mt-3 text-sm"><span class="text-muted">Nous contacter : </span><a data-contact-mail href="mailto:support@kay-store.com" class="font-semibold underline underline-offset-4 hover:text-accent">support@kay-store.com</a></p>
       <div class="mt-6 flex gap-3">
@@ -390,6 +395,10 @@
     </div>
     <p id="deliveryInfo" class="mt-1 text-xs text-muted">Livraison en moins de 24 h. Livraison offerte dès 200 000 FC d’achat ; sinon 6 000 FC.</p>
     <button id="checkoutBtn" class="mt-3 w-full h-12 rounded-full bg-inv text-invink font-bold hover:bg-accent hover:text-white transition-colors disabled:opacity-40 disabled:hover:bg-inv disabled:hover:text-invink" disabled>Commander</button>
+    <button id="cartOrdersBtn" type="button" class="mt-2 w-full h-11 rounded-full border-2 border-line font-bold text-sm hover:border-accent hover:text-accent transition-colors inline-flex items-center justify-center gap-2">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg>
+      Voir mes commandes déjà passées
+    </button>
   </div>
 </aside>
 
@@ -1038,12 +1047,12 @@
       $('#pFirst').value = user.firstName || ''; $('#pLast').value = user.lastName || ''; $('#pPost').value = user.postName || '';
       { const [c, rest] = splitWa(user.whatsapp); $('#pWaCode').value = c; $('#pWa').value = user.whatsapp ? rest : ''; $('#waBanner').classList.toggle('hidden', !!user.whatsapp); }
       $('#pPhone').value = user.phone || ''; $('#pBirth').value = user.birthDate || ''; $('#pAddr').value = user.address || '';
-      $('#accountBtn').textContent = 'Mon compte · ' + user.firstName;
+      $('#accountBtnLabel').textContent = 'Mon compte · ' + user.firstName;
       $('#accountBtnM').textContent = 'Mon compte · ' + user.firstName;
       afterLogin();
     } else {
       afterLogout();
-      $('#accountBtn').textContent = 'Mon compte';
+      $('#accountBtnLabel').textContent = 'Mon compte';
       $('#accountBtnM').textContent = 'Mon compte';
     }
   }
@@ -1058,6 +1067,16 @@
     loadAccount();
   }
   $('#accountBtn').addEventListener('click', openAccount);
+  async function openMyOrders() {
+    closeCart();
+    accountMessage('');
+    if (!signedInUser) setAccountMode('login');
+    accountDialog.showModal();
+    await loadAccount();
+    if (signedInUser) loadMyOrders();
+    else accountMessage('Connecte-toi pour voir tes commandes déjà passées.');
+  }
+  $('#cartOrdersBtn').addEventListener('click', openMyOrders);
   $('#deliveryAccountBtn')?.addEventListener('click',()=>$('#accountBtn')?.click());
   $('#accountBtnM').addEventListener('click', () => { $('#mobileMenu').classList.add('hidden'); openAccount(); });
   $('#accountClose').addEventListener('click', () => accountDialog.close());

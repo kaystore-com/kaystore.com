@@ -9,7 +9,7 @@
 <style>
 :root{color-scheme:dark;--bg:#0b0f1a;--side:#0f1526;--panel:#131a2b;--panel2:#18213a;--line:#25304d;--text:#e8ecf6;--muted:#8d98b5;--accent:#6c8cff;--accent2:#34d399;--danger:#ef4444;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:var(--text);background:var(--bg)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text)}a{color:var(--accent)}
-header{background:var(--side);border-bottom:1px solid var(--line);color:#fff;padding:14px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;position:sticky;top:0;z-index:20}header strong{letter-spacing:.14em;font-size:14px}header a{color:var(--muted)!important;text-decoration:none;font-size:13px}header a:hover{color:#fff!important}
+header{background:var(--side);border-bottom:1px solid var(--line);color:#fff;padding:14px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;position:sticky;top:0;z-index:20}header strong{letter-spacing:.14em;font-size:14px;display:inline-flex;align-items:center}.brand-k{height:1.5em;width:auto;aspect-ratio:1238/1216;flex:none;margin-right:.35em}header a{color:var(--muted)!important;text-decoration:none;font-size:13px}header a:hover{color:#fff!important}
 main{max-width:1400px;margin:0 auto;padding:22px 18px}
 .shell{display:grid;grid-template-columns:240px minmax(0,1fr);gap:22px;align-items:start}
 .sidebar{position:sticky;top:76px;background:var(--side);border:1px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:14px;max-height:calc(100vh - 100px);overflow:auto}
@@ -53,7 +53,8 @@ dialog{border:0;border-radius:18px;padding:0;width:min(940px,calc(100% - 20px));
 @media(max-width:640px){.grid{grid-template-columns:1fr}header{padding:12px 14px}main{padding:14px 10px}.panel{padding:16px}h1{font-size:22px}.kv{grid-template-columns:1fr 1fr}.collrow{grid-template-columns:1fr}}
 </style></head>
 <body>
-<header><strong>KAY-store.com <span style="color:#a3e635">/ ADMIN</span></strong><a href="/" style="color:white">← Voir la boutique</a></header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="kay-k" viewBox="16 1 1238 1216"><ellipse cx="635" cy="608.5" rx="619" ry="608" fill="#0000FF"/><polygon fill="#FFFFFF" points="336,293 527,293 527,498 815,230 955,349 717,570 987,859 851,970 527,630 527,935 336,935"/></symbol></svg>
+<header><strong aria-label="KAY-STORE, administration"><svg class="brand-k" viewBox="16 1 1238 1216" aria-hidden="true" focusable="false"><use href="#kay-k"/></svg><span>AY-STORE&nbsp;<span style="color:#a3e635">/ ADMIN</span></span></strong><a href="/" style="color:white">← Voir la boutique</a></header>
 <main>
 <section id="loginPanel" class="panel" style="max-width:480px;margin:7vh auto">
 <h1>Administration</h1><p class="muted">Connecte-toi avec le compte administrateur réservé à la propriétaire.</p>
