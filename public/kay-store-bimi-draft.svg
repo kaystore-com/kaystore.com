@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps" viewBox="0 0 1000 1000">
+  <title>KAY-STORE</title>
+  <desc>Lettre K blanche dans un cercle bleu.</desc>
+  <rect x="0" y="0" width="1000" height="1000" fill="#FFFFFF"/>
+  <circle cx="500" cy="500" r="490" fill="#0002FD"/>
+  <path d="M 631.9 190.7 L 410.9 407.7 L 409.3 406.9 L 409.3 237.5 L 264.9 237.5 L 264.9 738.3 L 409.3 739.1 L 410.1 504.4 L 459.3 558.5 L 644 771.4 L 757.7 689.9 L 555.2 459.3 L 573 440.7 L 642.3 376.2 L 739.1 281.9 L 736.7 278.6 Z" fill="#FFFFFF"/>
+</svg>
