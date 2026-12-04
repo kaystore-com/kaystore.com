@@ -115,7 +115,7 @@
       <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
 
-    <a href="#top" class="brand display text-lg sm:text-xl shrink-0" aria-label="KAY-store.com, accueil"><svg class="brand-k" viewBox="16 1 1238 1216" aria-hidden="true" focusable="false"><use href="#kay-k"/></svg><span>AY-store</span><span class="text-accent">.com</span></a>
+    <a href="#top" class="brand display text-lg sm:text-xl shrink-0" aria-label="KAY-store.com, accueil"><svg class="brand-k" viewBox="16 1 1238 1216" aria-hidden="true" focusable="false"><use href="#kay-k"/></svg><span>AY-store</span><span class="text-accent hidden sm:inline">.com</span></a>
 
     <nav class="hidden lg:flex items-center gap-7 ml-8 text-[13px] font-semibold" aria-label="Navigation principale">
       <a href="#produits" data-filter="nouveautes" class="navlink hover:text-accent">Nouveautés</a>
@@ -143,7 +143,7 @@
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-4.6-9.3-9.1C1.1 8.700 3 5 6.500 5c2 0 3.600 1.100 5.500 3 1.900-1.900 3.500-3 5.500-3C21 5 22.900 8.700 21.300 11.900 19 16.400 12 21 12 21z"/></svg>
         <span id="favCount" class="hidden absolute -top-0.5 -right-0.5 min-w-[1.25rem] h-5 px-1 rounded-full bg-accent text-white text-xs font-bold grid place-items-center">0</span>
       </button>
-      <button id="accountBtn" class="hidden sm:block p-2 hover:text-accent" aria-label="Mon compte">
+      <button id="accountBtn" class="block p-2 hover:text-accent" aria-label="Mon compte">
         <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.400 3.600-7 8-7s8 2.600 8 7"/></svg>
       </button>
       <button id="cartBtn" class="relative p-2 hover:text-accent" aria-label="Ouvrir le panier">
@@ -1053,12 +1053,12 @@
       $('#pFirst').value = user.firstName || ''; $('#pLast').value = user.lastName || ''; $('#pPost').value = user.postName || '';
       { const [c, rest] = splitWa(user.whatsapp); $('#pWaCode').value = c; $('#pWa').value = user.whatsapp ? rest : ''; $('#waBanner').classList.toggle('hidden', !!user.whatsapp); }
       $('#pPhone').value = user.phone || ''; $('#pBirth').value = user.birthDate || ''; $('#pAddr').value = user.address || '';
-      $('#accountBtn').textContent = 'Mon compte · ' + user.firstName;
+      $('#accountBtn').setAttribute('aria-label', 'Mon compte · ' + user.firstName); $('#accountBtn').title = 'Mon compte · ' + user.firstName;
       $('#accountBtnM').textContent = 'Mon compte · ' + user.firstName;
       afterLogin();
     } else {
       afterLogout();
-      $('#accountBtn').textContent = 'Mon compte';
+      $('#accountBtn').setAttribute('aria-label', 'Mon compte'); $('#accountBtn').title = 'Mon compte';
       $('#accountBtnM').textContent = 'Mon compte';
     }
   }
