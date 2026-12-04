@@ -929,19 +929,19 @@ async function ordersAdmin(rows) {
   if (!rows.length) return [];
   const ids = rows.map(r => r.id);
   const [sup, parts, paid, comp, mails, invs] = await Promise.all([
-    pool.query('SELECT id,name FROM suppliers'),
+    pool.query('SELECT id,name,whatsapp,phone FROM suppliers'),
     pool.query('SELECT order_id,supplier_id,status FROM order_supplier_parts WHERE order_id=ANY($1::text[])', [ids]),
     pool.query("SELECT order_id, COALESCE(SUM(amount),0)::bigint AS paid FROM payments WHERE status='success' AND order_id=ANY($1::text[]) GROUP BY order_id", [ids]),
     pool.query('SELECT id,name FROM delivery_companies'),
     pool.query('SELECT order_id,status,last_error FROM order_emails WHERE order_id=ANY($1::text[])', [ids]),
     pool.query('SELECT order_id,number FROM invoices WHERE order_id=ANY($1::text[])', [ids]),
   ]);
-  const names = Object.fromEntries(sup.rows.map(x => [x.id, x.name])), compNames = Object.fromEntries(comp.rows.map(x => [x.id, x.name]));
+  const names = Object.fromEntries(sup.rows.map(x => [x.id, x.name])), supWa = Object.fromEntries(sup.rows.map(x => [x.id, x.whatsapp || x.phone || ''])), compNames = Object.fromEntries(comp.rows.map(x => [x.id, x.name]));
   const paidMap = Object.fromEntries(paid.rows.map(x => [x.order_id, Number(x.paid)])), mailMap = Object.fromEntries(mails.rows.map(x => [x.order_id, x])), invMap = Object.fromEntries(invs.rows.map(x => [x.order_id, x.number]));
   return rows.map(r => {
     const items = (Array.isArray(r.items) ? r.items : []).map(i => ({ ...i, supplierName: i.supplierId ? (names[i.supplierId] || 'Fournisseur supprimé') : '' }));
     const bySup = new Map();
-    for (const i of items) { if (!i.supplierId || i.cancelled) continue; const g = bySup.get(i.supplierId) || { supplierId: i.supplierId, supplierName: i.supplierName, status: 'À commander', cost: 0, missingCost: 0 }; if (i.unitCost == null) g.missingCost++; else g.cost += Number(i.unitCost) * Number(i.qty); bySup.set(i.supplierId, g); }
+    for (const i of items) { if (!i.supplierId || i.cancelled) continue; const g = bySup.get(i.supplierId) || { supplierId: i.supplierId, supplierName: i.supplierName, supplierWhatsapp: supWa[i.supplierId] || '', status: 'À commander', cost: 0, missingCost: 0 }; if (i.unitCost == null) g.missingCost++; else g.cost += Number(i.unitCost) * Number(i.qty); bySup.set(i.supplierId, g); }
     for (const pt of parts.rows.filter(x => x.order_id === r.id)) { const g = bySup.get(pt.supplier_id); if (g) g.status = pt.status; }
     const pa = paidMap[r.id] || 0, fin = orderFinancials(r, pa), cancelledCount = items.filter(i => i.cancelled).length, mail = mailMap[r.id];
     return { ...orderPublic(r), items, paidAmount: pa, collected: fin.collected, fin, paid: orderIsPaid(r), cashCollectedAt: r.cash_collected_at == null ? null : Number(r.cash_collected_at), whatsapp: r.whatsapp || '', stockState: r.stock_state || 'sold', reservedUntil: r.reserved_until == null ? null : Number(r.reserved_until), userId: r.user_id || null,
@@ -1281,7 +1281,7 @@ export default async function handler(req) {
       case '/api/reset-password': {
         if(!allow('reset-ip:'+ip,10,HOUR)) throw new HttpError(429,'rate_limited','Trop de tentatives. Réessaie plus tard.');
         const b=await readJson(req), email=normEmail(b.email), code=typeof b.code==='string'?b.code.trim():'', next=typeof b.password==='string'?b.password:'';
-        if(!emailOk(email)||!/^\\d{6}$/.test(code)) throw new HttpError(400,'invalid_reset_code','Code invalide ou expiré. Demande un nouveau code.');
+        if(!emailOk(email)||!/^\d{6}$/.test(code)) throw new HttpError(400,'invalid_reset_code','Code invalide ou expiré. Demande un nouveau code.');
         if(!allow('reset-code:'+sha256(email),5,15*MIN)) throw new HttpError(429,'rate_limited','Trop de tentatives. Demande un nouveau code plus tard.');
         const found=await pool.query('SELECT pr.token_hash,pr.user_id,pr.expires_at,u.email,u.first_name FROM password_reset_tokens pr JOIN users u ON u.id=pr.user_id WHERE u.email=$1 ORDER BY pr.created_at DESC LIMIT 1',[email]);
         const reset=found.rows[0];
