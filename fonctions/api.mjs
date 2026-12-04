@@ -23,11 +23,11 @@ pool.on('error', e => errLog(e, 'pool_idle_client'));
 // du schéma doit donc être sérialisée entre instances (verrou consultatif PostgreSQL)
 // et ne jamais mémoriser un échec (sinon l'instance reste cassée tant qu'elle est « chaude »).
 const SCHEMA_LOCK_KEY = 726841337; // identifiant arbitraire, propre à ce projet
-const SCHEMA_TABLES = ['invoices', 'order_emails', 'order_events', 'returns', 'reviews', 'favorites', 'carts', 'suppliers', 'supplier_payments', 'delivery_companies', 'order_supplier_parts', 'users', 'sessions', 'password_reset_tokens', 'admin_sessions', 'products', 'orders', 'site_settings', 'payments', 'payment_events', 'provider_tokens'];
+const SCHEMA_TABLES = ['invoices', 'order_emails', 'order_events', 'returns', 'reviews', 'favorites', 'carts', 'suppliers', 'supplier_payments', 'delivery_companies', 'order_supplier_parts', 'users', 'sessions', 'password_reset_tokens', 'admin_sessions', 'review_photos', 'products', 'orders', 'site_settings', 'payments', 'payment_events', 'provider_tokens'];
 const REQUIRED_COLUMNS = [
   'users.last_name', 'users.post_name', 'users.phone', 'users.birth_date', 'users.address', 'users.account_blocked',
   'sessions.id_hash', 'password_reset_tokens.token_hash', 'admin_sessions.id_hash',
-  'products.quantity', 'products.sizes', 'products.size_stock', 'products.sort_order',
+  'products.variant_group', 'products.color_name', 'orders.loyalty_points_used', 'orders.loyalty_discount', 'products.quantity', 'products.sizes', 'products.size_stock', 'products.sort_order',
   'orders.id', 'orders.tracking_code', 'orders.stock_state', 'orders.reserved_until', 'orders.payment_method', 'orders.cash_collected_at', 'orders.cash_amount', 'orders.delivery_company_id', 'orders.delivery_status', 'orders.delivery_cost', 'products.supplier_id', 'products.cost_price', 'users.deleted_at', 'users.whatsapp', 'orders.whatsapp', 'orders.payment_fees', 'orders.other_costs', 'orders.refunded_amount', 'orders.delivered_at', 'products.description', 'products.img_mode', 'products.gallery', 'products.size_type', 'invoices.order_id', 'order_emails.order_id', 'order_events.order_id', 'returns.order_id', 'reviews.product_id', 'reviews.reports', 'favorites.user_id', 'carts.user_id', 'suppliers.id', 'supplier_payments.supplier_id', 'delivery_companies.id', 'order_supplier_parts.order_id', 'site_settings.key',
   'payments.reference', 'payments.status', 'payment_events.payment_id', 'provider_tokens.provider',
 ];
@@ -125,6 +125,10 @@ const SCHEMA_STATEMENTS = [
   `ALTER TABLE products ADD COLUMN IF NOT EXISTS img_mode TEXT NOT NULL DEFAULT 'face_dos'`,
   `ALTER TABLE products ADD COLUMN IF NOT EXISTS gallery JSONB NOT NULL DEFAULT '[]'::jsonb`,
   `ALTER TABLE products ADD COLUMN IF NOT EXISTS size_type TEXT NOT NULL DEFAULT 'alpha'`,
+  `ALTER TABLE products ADD COLUMN IF NOT EXISTS variant_group TEXT`,
+  `ALTER TABLE orders ADD COLUMN IF NOT EXISTS loyalty_points_used INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE orders ADD COLUMN IF NOT EXISTS loyalty_discount INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE products ADD COLUMN IF NOT EXISTS color_name TEXT NOT NULL DEFAULT ''`,
   'CREATE SEQUENCE IF NOT EXISTS invoice_seq',
   `CREATE TABLE IF NOT EXISTS invoices (order_id TEXT PRIMARY KEY REFERENCES orders(id) ON DELETE RESTRICT, number TEXT NOT NULL UNIQUE, issued_at BIGINT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS order_emails (order_id TEXT PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '', updated_at BIGINT NOT NULL, sent_at BIGINT)`,
@@ -134,6 +138,8 @@ const SCHEMA_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS returns_order_idx ON returns(order_id)',
   `CREATE TABLE IF NOT EXISTS reviews (id TEXT PRIMARY KEY, product_id TEXT NOT NULL, order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE, user_id TEXT REFERENCES users(id) ON DELETE SET NULL, author TEXT NOT NULL DEFAULT '', rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5), comment TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'published', reports INTEGER NOT NULL DEFAULT 0, reported_by JSONB NOT NULL DEFAULT '[]'::jsonb, report_reason TEXT NOT NULL DEFAULT '', created_at BIGINT NOT NULL, UNIQUE (order_id, product_id))`,
   'CREATE INDEX IF NOT EXISTS reviews_product_idx ON reviews(product_id, status)',
+  `CREATE TABLE IF NOT EXISTS review_photos (id TEXT PRIMARY KEY, review_id TEXT NOT NULL REFERENCES reviews(id) ON DELETE CASCADE, mime TEXT NOT NULL, data TEXT NOT NULL, created_at BIGINT NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS review_photos_review_idx ON review_photos(review_id)',
   `CREATE TABLE IF NOT EXISTS favorites (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, product_id TEXT NOT NULL, created_at BIGINT NOT NULL, PRIMARY KEY (user_id, product_id))`,
   `CREATE TABLE IF NOT EXISTS carts (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, items JSONB NOT NULL DEFAULT '[]'::jsonb, updated_at BIGINT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS provider_tokens (provider TEXT PRIMARY KEY, token TEXT NOT NULL, created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, next_token TEXT, next_created_at BIGINT)`,
@@ -204,12 +210,8 @@ const strip = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 function passwordProblems(pw, ctx={}) {
   if (typeof pw !== 'string') return ['Mot de passe invalide.'];
   const errs=[];
-  if (pw.length<12) errs.push('12 caractères minimum.');
+  if (pw.length<8) errs.push('8 caractères minimum.');
   if (pw.length>128) errs.push('128 caractères maximum.');
-  if (!/\p{Ll}/u.test(pw)) errs.push('Ajoute au moins une minuscule.');
-  if (!/\p{Lu}/u.test(pw)) errs.push('Ajoute au moins une majuscule.');
-  if (!/\p{Nd}/u.test(pw)) errs.push('Ajoute au moins un chiffre.');
-  if (!/[^\p{L}\p{N}]/u.test(pw)) errs.push('Ajoute au moins un symbole (! ? # @ …).');
   const norm=strip(pw);
   if (COMMON.some(w=>norm.includes(w))) errs.push('Ce mot de passe est trop courant ou prévisible.');
   if (/(.)\1{3,}/u.test(pw)) errs.push('Évite de répéter le même caractère 4 fois de suite.');
@@ -288,7 +290,7 @@ function requireAdmin(req,admin,mutating) {
   if(!admin) throw new HttpError(401,'admin_unauthenticated','Connecte-toi à l’administration.');
   if(mutating&&!safeEqual(req.headers.get('x-csrf-token')||'',admin.row.csrf)) throw new HttpError(403,'bad_csrf','Session administrateur invalide. Recharge la page.');
 }
-const productPublic = r => ({id:r.id,brand:r.brand,name:r.name,price:Number(r.price),old:r.old_price==null?null:Number(r.old_price),badge:r.badge,free:!!r.free,color:r.color,ink:r.ink,print:r.print,tags:Array.isArray(r.tags)?r.tags:[],img:{front:r.img_front||'',back:r.img_back||''},quantity:Number(r.quantity??1),sizes:Array.isArray(r.sizes)?r.sizes:['S','M','L','XL'],sizeStock:r.size_stock&&typeof r.size_stock==='object'&&!Array.isArray(r.size_stock)?r.size_stock:{},description:r.description||'',imgMode:r.img_mode==='galerie'?'galerie':'face_dos',gallery:Array.isArray(r.gallery)?r.gallery:[],sizeType:['alpha','numeric','shoe'].includes(r.size_type)?r.size_type:'alpha',createdAt:Number(r.created_at||0),active:!!r.active});
+const productPublic = r => ({id:r.id,brand:r.brand,name:r.name,price:Number(r.price),old:r.old_price==null?null:Number(r.old_price),badge:r.badge,free:!!r.free,color:r.color,ink:r.ink,print:r.print,tags:Array.isArray(r.tags)?r.tags:[],img:{front:r.img_front||'',back:r.img_back||''},quantity:Number(r.quantity??1),sizes:Array.isArray(r.sizes)?r.sizes:['S','M','L','XL'],sizeStock:r.size_stock&&typeof r.size_stock==='object'&&!Array.isArray(r.size_stock)?r.size_stock:{},description:r.description||'',imgMode:r.img_mode==='galerie'?'galerie':'face_dos',gallery:Array.isArray(r.gallery)?r.gallery:[],sizeType:['alpha','numeric','shoe'].includes(r.size_type)?r.size_type:'alpha',variantGroup:r.variant_group||'',colorName:r.color_name||'',createdAt:Number(r.created_at||0),active:!!r.active});
 async function readJson(req, max = 10000) { const ct=(req.headers.get('content-type')||'').split(';')[0].trim().toLowerCase(); if(ct!=='application/json') throw new HttpError(415,'unsupported_media_type','Format de requête invalide.'); const raw=await req.text(); if(raw.length>max) throw new HttpError(413,'too_large','Requête trop volumineuse.'); try { const b=JSON.parse(raw); if(!b||typeof b!=='object'||Array.isArray(b)) throw 0; return b; } catch { throw new HttpError(400,'bad_json','Requête invalide.'); } }
 function guardMutation(req) { const origin=req.headers.get('origin'); const requestOrigin=new URL(req.url).origin; if(origin!==requestOrigin) throw new HttpError(403,'bad_origin','Requête refusée.'); const site=req.headers.get('sec-fetch-site'); if(site && site!=='same-origin') throw new HttpError(403,'bad_origin','Requête refusée.'); }
 function requireAuth(req,auth,mutating) { if(!auth) throw new HttpError(401,'unauthenticated','Connecte-toi pour continuer.'); if(mutating&&!safeEqual(req.headers.get('x-csrf-token')||'',auth.row.csrf)) throw new HttpError(403,'bad_csrf','Session invalide, recharge la page.'); }
@@ -333,7 +335,7 @@ async function notifyAdminOrder(orderId, kind = 'new') {
     const pay = (await pool.query("SELECT provider, amount FROM payments WHERE order_id=$1 AND status='success' ORDER BY updated_at DESC LIMIT 1", [orderId])).rows[0];
     const all = Array.isArray(o.items) ? o.items : [], act = all.filter(i => !i.cancelled);
     const ref = o.id.slice(0, 8).toUpperCase(), fc = n => `${Number(n).toLocaleString('fr-FR')} FC`;
-    const itemsTotal = all.reduce((a, i) => a + Number(i.total || 0), 0), delivery = Math.max(0, Number(o.total) - itemsTotal);
+    const itemsTotal = all.reduce((a, i) => a + Number(i.total || 0), 0), disc = Number(o.loyalty_discount || 0), delivery = Math.max(0, Number(o.total) + disc - itemsTotal);
     const cash = o.payment_method === 'cash', paid = kind === 'paid';
     const when = new Date(Number(o.created_at)).toLocaleString('fr-FR', { timeZone: 'Africa/Lubumbashi', dateStyle: 'short', timeStyle: 'short' });
     const payTxt = paid ? `PAIEMENT CONFIRMÉ${pay ? ' par ' + (PROVIDER_LABELS[pay.provider] || pay.provider) : ''} : ${fc(pay ? pay.amount : o.total)}`
@@ -345,7 +347,7 @@ async function notifyAdminOrder(orderId, kind = 'new') {
     const html = `<h2 style="margin:0 0 4px">${paid ? 'Paiement confirmé' : 'Nouvelle commande'} ${escH(ref)}</h2><p style="margin:0 0 16px;color:#666">${escH(when)}</p>`
       + `<h3 style="margin:16px 0 4px">Client</h3><p style="margin:0">${escH(o.customer_name)}<br>${escH(o.customer_email)}<br>Tél. : ${escH(o.phone)}${wa ? '<br>WhatsApp : +' + escH(wa.replace(/^\+/, '')) : ''}<br>Livraison : ${escH(o.address)}</p>`
       + `<h3 style="margin:16px 0 4px">Articles</h3><ul style="margin:0;padding-left:18px">${act.map(i => `<li>${escH(i.name)} (taille ${escH(i.size)}) × ${Number(i.qty)} — ${fc(i.total)}</li>`).join('')}</ul>`
-      + `<p style="margin:12px 0 0">Sous-total articles : ${fc(itemsTotal)}<br>Livraison : ${delivery > 0 ? fc(delivery) : 'offerte'}<br><strong>Total : ${fc(o.total)}</strong></p>`
+      + `<p style="margin:12px 0 0">Sous-total articles : ${fc(itemsTotal)}<br>Livraison : ${delivery > 0 ? fc(delivery) : 'offerte'}<br>${disc > 0 ? 'Réduction fidélité : - ' + fc(disc) + '<br>' : ''}<strong>Total : ${fc(o.total)}</strong></p>`
       + `<h3 style="margin:16px 0 4px">Paiement</h3><p style="margin:0"><strong>${escH(payTxt)}</strong></p>`;
     await Promise.race([brevoSend(orderNotifyTo(), subject, text, html), new Promise((_, rej) => setTimeout(() => rej(new Error('délai e-mail dépassé')), 8000))]);
   } catch (e) { errLog(e, 'admin_order_email'); }
@@ -904,6 +906,21 @@ const PAID_ORDER_STATUSES = ['Payée', 'Expédiée', 'Livrée'];
 // Une commande payée en espèces n'est « payée » qu'une fois l'argent encaissé et enregistré (jamais d'office à la livraison).
 const orderIsPaid = r => r.payment_method === 'cash' ? r.cash_collected_at != null : PAID_ORDER_STATUSES.includes(r.status);
 const collectedOf = (o, successPaid) => Number(successPaid) > 0 ? Number(successPaid) : (orderIsPaid(o) ? (o.payment_method === 'cash' ? Number(o.cash_amount || o.total) : Number(o.total)) : 0);
+// Fidélité : 1 point par 1 000 FC réellement payés ; 100 points = 5 000 FC de réduction sur une commande.
+// Le solde est CALCULÉ depuis les commandes : gagnés (commandes payées, hors annulations) moins utilisés (commandes non annulées).
+const LOYALTY = { perPoint: 1000, redeemAt: 100, reward: 5000 };
+async function loyaltyFor(q, userId) {
+  const { rows } = await q.query('SELECT total,status,items,payment_method,cash_collected_at,loyalty_points_used FROM orders WHERE user_id=$1', [userId]);
+  let earned = 0, pending = 0, spent = 0;
+  for (const r of rows) {
+    if (r.status === 'Annulée') continue;
+    spent += Number(r.loyalty_points_used || 0);
+    const gone = (Array.isArray(r.items) ? r.items : []).filter(i => i.cancelled).reduce((s, i) => s + Number(i.total || 0), 0);
+    const pts = Math.floor(Math.max(0, Number(r.total) - gone) / LOYALTY.perPoint);
+    if (orderIsPaid(r)) earned += pts; else pending += pts;
+  }
+  return { points: Math.max(0, earned - spent), pending, perPoint: LOYALTY.perPoint, redeemAt: LOYALTY.redeemAt, reward: LOYALTY.reward };
+}
 // Vue CLIENT : jamais de fournisseur, de coût d'achat ni de livreur.
 const customerItems = items => (Array.isArray(items) ? items : []).map(i => ({ id: i.id, name: i.name, size: i.size, qty: i.qty, unitPrice: i.unitPrice, total: i.total, cancelled: !!i.cancelled }));
 const orderPublic = r => { const its = customerItems(r.items), gone = its.filter(i => i.cancelled).reduce((a, i) => a + Number(i.total || 0), 0); return { id: r.id, ref: r.id.slice(0, 8).toUpperCase(), createdAt: Number(r.created_at), customerName: r.customer_name, email: r.customer_email, phone: r.phone, address: r.address, items: its, total: Number(r.total), adjustedTotal: Number(r.total) - gone, refundedAmount: Number(r.refunded_amount || 0), status: r.status, trackingCode: r.tracking_code || '', paymentMethod: r.payment_method === 'cash' ? 'cash' : 'mobile_money', cashCollected: r.cash_collected_at != null, deliveryStatus: r.delivery_status || '', deliveredAt: r.delivered_at == null ? null : Number(r.delivered_at) }; };
@@ -988,7 +1005,7 @@ function orderFinancials(r, successPaid) {
   const deliveryCost = Number(r.delivery_cost || 0), paymentFees = Number(r.payment_fees || 0), otherCosts = Number(r.other_costs || 0);
   const net = collected - refundDue;
   const hasMoney = collected > 0;
-  return { collected, refunded, refundDue, refundLeft: Math.max(0, refundDue - refunded), cancelledTotal, deliveryCharged: Math.max(0, Number(r.total) - itemsTotal), productCost, missingCost: missing, deliveryCost, paymentFees, otherCosts, net,
+  return { collected, refunded, refundDue, refundLeft: Math.max(0, refundDue - refunded), cancelledTotal, deliveryCharged: Math.max(0, Number(r.total) + Number(r.loyalty_discount || 0) - itemsTotal), productCost, missingCost: missing, deliveryCost, paymentFees, otherCosts, net,
     margin: hasMoney ? net - productCost - deliveryCost - paymentFees - otherCosts : 0, complete: missing === 0 };
 }
 // ---------- PDF minimal sans dépendance (Helvetica, texte uniquement) ----------
@@ -1052,6 +1069,7 @@ function renderInvoicePdf(d) {
   row('Sous-total articles', fcPdf(d.subtotal));
   row('Frais de livraison', d.delivery > 0 ? fcPdf(d.delivery) : 'Offerts');
   if (d.cancelledTotal > 0) row('Articles annulés', '- ' + fcPdf(d.cancelledTotal));
+  if (d.loyaltyDiscount > 0) row('Réduction fidélité', '- ' + fcPdf(d.loyaltyDiscount));
   row('TOTAL', fcPdf(d.total), true);
   if (d.refunded > 0) row('Déjà remboursé', '- ' + fcPdf(d.refunded));
   top += 6; pg.rect(L, top - 12, R - L, 36, 0.92);
@@ -1079,9 +1097,9 @@ async function invoicePdfFor(orderId) {
   const set = settingsFromValue((await pool.query('SELECT value FROM site_settings WHERE key=$1', [SETTINGS_KEY])).rows[0]?.value);
   const all = Array.isArray(o.items) ? o.items : [], act = all.filter(i => !i.cancelled);
   const itemsTotal = all.reduce((a, i) => a + Number(i.total || 0), 0), cancelledTotal = all.filter(i => i.cancelled).reduce((a, i) => a + Number(i.total || 0), 0);
-  const subtotal = act.reduce((a, i) => a + Number(i.total || 0), 0), delivery = Math.max(0, Number(o.total) - itemsTotal);
+  const subtotal = act.reduce((a, i) => a + Number(i.total || 0), 0), loyaltyDiscount = Number(o.loyalty_discount || 0), delivery = Math.max(0, Number(o.total) + loyaltyDiscount - itemsTotal);
   const company = { name: process.env.INVOICE_COMPANY_NAME || 'KAY-store.com', address: process.env.INVOICE_ADDRESS || '', phone: process.env.INVOICE_PHONE || ('+' + set.whatsapp), email: process.env.INVOICE_EMAIL || set.contactEmail, legal: process.env.INVOICE_LEGAL || '' };
-  const d = { number: inv.number, issuedAt: Number(inv.issued_at), order: o, items: act, subtotal, delivery, cancelledTotal, total: subtotal + delivery, refunded: Number(o.refunded_amount || 0), company,
+  const d = { number: inv.number, issuedAt: Number(inv.issued_at), order: o, items: act, subtotal, delivery, cancelledTotal, loyaltyDiscount, total: subtotal + delivery - loyaltyDiscount, refunded: Number(o.refunded_amount || 0), company,
     paymentStatus: 'PAYÉ', paymentDetail: o.payment_method === 'cash' ? `Paiement en espèces reçu à la livraison le ${new Date(Number(o.cash_collected_at)).toLocaleDateString('fr-FR')} (${fcPdf(o.cash_amount || o.total)}).` : pay ? `Paiement ${PROVIDER_LABELS[pay.provider] || pay.provider} confirmé le ${new Date(Number(pay.updated_at)).toLocaleDateString('fr-FR')} (${fcPdf(pay.amount)}).` : 'Paiement confirmé par la boutique.' };
   return { pdf: renderInvoicePdf(d), number: inv.number };
 }
@@ -1095,17 +1113,17 @@ async function sendOrderConfirmation(orderId) {
     const o = (await pool.query('SELECT * FROM orders WHERE id=$1', [orderId])).rows[0]; if (!o) throw new Error('commande introuvable');
     const pay = (await pool.query("SELECT provider, amount FROM payments WHERE order_id=$1 AND status='success' ORDER BY updated_at DESC LIMIT 1", [orderId])).rows[0];
     const ref = o.id.slice(0, 8).toUpperCase(), act = (Array.isArray(o.items) ? o.items : []).filter(i => !i.cancelled);
-    const itemsTotal = act.reduce((a, i) => a + Number(i.total || 0), 0), delivery = Math.max(0, Number(o.total) - (Array.isArray(o.items) ? o.items : []).reduce((a, i) => a + Number(i.total || 0), 0));
+    const itemsTotal = act.reduce((a, i) => a + Number(i.total || 0), 0), disc = Number(o.loyalty_discount || 0), delivery = Math.max(0, Number(o.total) + disc - (Array.isArray(o.items) ? o.items : []).reduce((a, i) => a + Number(i.total || 0), 0));
     const cash = o.payment_method === 'cash', paid = pay ? Number(pay.amount) : Number(o.total), fc = n => `${Number(n).toLocaleString('fr-FR')} FC`;
-    const dueCash = itemsTotal + delivery;
+    const dueCash = Math.max(0, itemsTotal + delivery - disc), discT = disc > 0 ? `\nRéduction fidélité : - ${fc(disc)}` : '', discH = disc > 0 ? `<br>Réduction fidélité : - ${fc(disc)}` : '';
     const lines = act.map(i => `• ${i.name} (taille ${i.size}) × ${i.qty} — ${fc(i.total)}`);
     const deliveryTxt = `Livraison à : ${o.address}. Délai annoncé : moins de 24 heures selon la zone. Frais de livraison : ${delivery > 0 ? fc(delivery) : 'offerts'}. Tu peux suivre l’état de ta commande dans « Mon compte » > « Commandes ».`;
     const text = cash
-      ? `Bonjour ${o.customer_name},\n\nMerci pour ta commande sur KAY-store.com ! Elle est bien enregistrée sous le numéro ${ref}.\n\n${lines.join('\n')}\n\nSous-total articles : ${fc(itemsTotal)}\nMONTANT À PAYER EN ESPÈCES À LA RÉCEPTION : ${fc(dueCash)}\n\n${deliveryTxt}\nNous te contactons pour confirmer la livraison. Prépare si possible l’appoint pour le livreur. La facture sera disponible dans « Mon compte » après l’encaissement.\n\nL’équipe KAY-store.com`
-      : `Bonjour ${o.customer_name},\n\nMerci pour ton achat sur KAY-store.com ! Ta commande ${ref} est confirmée.\n\n${lines.join('\n')}\n\nSous-total articles : ${fc(itemsTotal)}\nMontant payé : ${fc(paid)}${pay ? ' par ' + (PROVIDER_LABELS[pay.provider] || pay.provider) : ''}\n\n${deliveryTxt}\nTa facture est disponible dans « Mon compte » > « Commandes » > « Facture ».\n\nL’équipe KAY-store.com`;
+      ? `Bonjour ${o.customer_name},\n\nMerci pour ta commande sur KAY-store.com ! Elle est bien enregistrée sous le numéro ${ref}.\n\n${lines.join('\n')}\n\nSous-total articles : ${fc(itemsTotal)}${discT}\nMONTANT À PAYER EN ESPÈCES À LA RÉCEPTION : ${fc(dueCash)}\n\n${deliveryTxt}\nNous te contactons pour confirmer la livraison. Prépare si possible l’appoint pour le livreur. La facture sera disponible dans « Mon compte » après l’encaissement.\n\nL’équipe KAY-store.com`
+      : `Bonjour ${o.customer_name},\n\nMerci pour ton achat sur KAY-store.com ! Ta commande ${ref} est confirmée.\n\n${lines.join('\n')}\n\nSous-total articles : ${fc(itemsTotal)}${discT}\nMontant payé : ${fc(paid)}${pay ? ' par ' + (PROVIDER_LABELS[pay.provider] || pay.provider) : ''}\n\n${deliveryTxt}\nTa facture est disponible dans « Mon compte » > « Commandes » > « Facture ».\n\nL’équipe KAY-store.com`;
     const html = cash
-      ? `<p>Bonjour ${escH(o.customer_name)},</p><p>Merci pour ta commande sur <strong>KAY-store.com</strong> ! Elle est bien enregistrée sous le numéro <strong>${ref}</strong>.</p><ul>${act.map(i => `<li>${escH(i.name)} (taille ${escH(i.size)}) × ${i.qty} — ${fc(i.total)}</li>`).join('')}</ul><p>Sous-total articles : ${fc(itemsTotal)}<br><strong>Montant à payer en espèces à la réception : ${fc(dueCash)}</strong></p><p>${escH(deliveryTxt)}</p><p>Nous te contactons pour confirmer la livraison. Prépare si possible l’appoint pour le livreur. La facture sera disponible dans « Mon compte » après l’encaissement.</p><p>L’équipe KAY-store.com</p>`
-      : `<p>Bonjour ${escH(o.customer_name)},</p><p>Merci pour ton achat sur <strong>KAY-store.com</strong> ! Ta commande <strong>${ref}</strong> est confirmée.</p><ul>${act.map(i => `<li>${escH(i.name)} (taille ${escH(i.size)}) × ${i.qty} — ${fc(i.total)}</li>`).join('')}</ul><p>Sous-total articles : ${fc(itemsTotal)}<br><strong>Montant payé : ${fc(paid)}</strong>${pay ? ' par ' + escH(PROVIDER_LABELS[pay.provider] || pay.provider) : ''}</p><p>${escH(deliveryTxt)}</p><p>Ta facture est disponible dans « Mon compte » &gt; « Commandes » &gt; « Facture ».</p><p>L’équipe KAY-store.com</p>`;
+      ? `<p>Bonjour ${escH(o.customer_name)},</p><p>Merci pour ta commande sur <strong>KAY-store.com</strong> ! Elle est bien enregistrée sous le numéro <strong>${ref}</strong>.</p><ul>${act.map(i => `<li>${escH(i.name)} (taille ${escH(i.size)}) × ${i.qty} — ${fc(i.total)}</li>`).join('')}</ul><p>Sous-total articles : ${fc(itemsTotal)}${discH}<br><strong>Montant à payer en espèces à la réception : ${fc(dueCash)}</strong></p><p>${escH(deliveryTxt)}</p><p>Nous te contactons pour confirmer la livraison. Prépare si possible l’appoint pour le livreur. La facture sera disponible dans « Mon compte » après l’encaissement.</p><p>L’équipe KAY-store.com</p>`
+      : `<p>Bonjour ${escH(o.customer_name)},</p><p>Merci pour ton achat sur <strong>KAY-store.com</strong> ! Ta commande <strong>${ref}</strong> est confirmée.</p><ul>${act.map(i => `<li>${escH(i.name)} (taille ${escH(i.size)}) × ${i.qty} — ${fc(i.total)}</li>`).join('')}</ul><p>Sous-total articles : ${fc(itemsTotal)}${discH}<br><strong>Montant payé : ${fc(paid)}</strong>${pay ? ' par ' + escH(PROVIDER_LABELS[pay.provider] || pay.provider) : ''}</p><p>${escH(deliveryTxt)}</p><p>Ta facture est disponible dans « Mon compte » &gt; « Commandes » &gt; « Facture ».</p><p>L’équipe KAY-store.com</p>`;
     await Promise.race([brevoSend(o.customer_email, cash ? `Commande ${ref} enregistrée — paiement à la réception — KAY-store.com` : `Confirmation de ta commande ${ref} — KAY-store.com`, text, html), new Promise((_, rej) => setTimeout(() => rej(new Error('délai e-mail dépassé')), 8000))]);
     await pool.query("UPDATE order_emails SET status='sent', sent_at=$2, updated_at=$2, last_error='' WHERE order_id=$1", [orderId, Date.now()]);
     await logOrderEvent(orderId, 'email', cash ? 'E-mail de commande (paiement à la réception) envoyé au client' : 'E-mail de confirmation envoyé au client');
@@ -1174,7 +1192,19 @@ export default async function handler(req) {
     if(route==='GET /api/admin/clients') { requireAdmin(req,admin,false); const {rows}=await pool.query('SELECT id,email,first_name,last_name,post_name,phone,whatsapp,birth_date,address,created_at,last_login_at,locked_until,account_blocked FROM users WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 1000'); return json({clients:rows.map(r=>({id:r.id,email:r.email,firstName:r.first_name,lastName:r.last_name||'',postName:r.post_name||'',phone:r.phone||'',whatsapp:r.whatsapp||'',birthDate:r.birth_date||'',address:r.address||'',createdAt:Number(r.created_at),lastLoginAt:r.last_login_at==null?null:Number(r.last_login_at),lockedUntil:Number(r.locked_until||0),blocked:!!r.account_blocked}))}); }
     if(route==='GET /api/admin/products') { requireAdmin(req,admin,false); const {rows}=await pool.query('SELECT * FROM products ORDER BY sort_order ASC NULLS FIRST, created_at DESC'); return json({products:rows.map(productAdmin)}); }
     // ----- Routes GET : avis, favoris, similaires, retours, facture client (clients connectés) -----
-    if(route==='GET /api/reviews') { const pid=String(url.searchParams.get('productId')||'').slice(0,60); const [agg,list]=await Promise.all([pool.query("SELECT COALESCE(AVG(rating),0)::float AS avg, COUNT(*)::int AS n FROM reviews WHERE product_id=$1 AND status='published'",[pid]),pool.query("SELECT id,rating,comment,author,created_at FROM reviews WHERE product_id=$1 AND status='published' ORDER BY created_at DESC LIMIT 50",[pid])]); return json({average:Math.round((agg.rows[0]?.avg||0)*10)/10,count:agg.rows[0]?.n||0,reviews:list.rows.map(r=>({id:r.id,rating:r.rating,comment:r.comment,author:r.author,createdAt:Number(r.created_at),verified:true}))}); }
+    if(route==='GET /api/loyalty') { requireAuth(req,auth,false); return json(await loyaltyFor(pool,auth.row.user_id)); }
+    if(route==='GET /api/review-photo') { const pid=String(url.searchParams.get('id')||'').slice(0,60); const r=(await pool.query("SELECT p.mime,p.data,r.status FROM review_photos p JOIN reviews r ON r.id=p.review_id WHERE p.id=$1",[pid])).rows[0]; if(!r) return json({error:'not_found',message:'Photo introuvable.'},404); if(r.status!=='published') requireAdmin(req,admin,false); return new Response(Buffer.from(r.data,'base64'),{status:200,headers:{'Content-Type':r.mime,'Cache-Control':'public, max-age=31536000, immutable','X-Content-Type-Options':'nosniff'}}); }
+    if(route==='GET /api/share') {
+      const pid=String(url.searchParams.get('id')||'').slice(0,60); const r=(await pool.query('SELECT * FROM products WHERE id=$1 AND active=TRUE',[pid])).rows[0]; const origin=url.origin;
+      if(!r) return new Response(null,{status:302,headers:{Location:origin+'/'}});
+      const pp=productPublic(r), title=((pp.brand?pp.brand+' ':'')+pp.name+(pp.colorName?' – '+pp.colorName:''))+' | KAY-store.com', price=pp.price.toLocaleString('fr-FR')+' FC';
+      const desc=(pp.description?pp.description.replace(/\s+/g,' ').slice(0,180)+' · ':'')+'Prix : '+price+'. Livraison rapide, paiement mobile ou en espèces.';
+      let img=(pp.imgMode==='galerie'&&pp.gallery[0])||pp.img.front||pp.gallery[0]||''; if(img&&img.startsWith('/')) img=origin+img;
+      const self=origin+'/api/share?id='+encodeURIComponent(pid), dest='/?p='+encodeURIComponent(pid);
+      const html=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escH(title)}</title><meta name="description" content="${escH(desc)}"><link rel="canonical" href="${escH(self)}"><meta property="og:type" content="website"><meta property="og:site_name" content="KAY-store.com"><meta property="og:locale" content="fr_FR"><meta property="og:title" content="${escH(title)}"><meta property="og:description" content="${escH(desc)}"><meta property="og:url" content="${escH(self)}">${img?`<meta property="og:image" content="${escH(img)}"><meta property="og:image:alt" content="${escH(title)}"><meta name="twitter:image" content="${escH(img)}">`:''}<meta name="twitter:card" content="${img?'summary_large_image':'summary'}"><meta name="twitter:title" content="${escH(title)}"><meta name="twitter:description" content="${escH(desc)}"><script>location.replace(${JSON.stringify(dest)})</script></head><body style="font-family:system-ui,sans-serif;text-align:center;padding:40px"><p><a href="${escH(dest)}">Voir l’article sur KAY-store.com</a></p></body></html>`;
+      return new Response(html,{status:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=300','X-Content-Type-Options':'nosniff'}});
+    }
+    if(route==='GET /api/reviews') { const pid=String(url.searchParams.get('productId')||'').slice(0,60); const [agg,list]=await Promise.all([pool.query("SELECT COALESCE(AVG(rating),0)::float AS avg, COUNT(*)::int AS n FROM reviews WHERE product_id=$1 AND status='published'",[pid]),pool.query("SELECT id,rating,comment,author,created_at FROM reviews WHERE product_id=$1 AND status='published' ORDER BY created_at DESC LIMIT 50",[pid])]); const ph=list.rows.length?(await pool.query('SELECT id,review_id FROM review_photos WHERE review_id=ANY($1::text[]) ORDER BY created_at',[list.rows.map(r=>r.id)])).rows:[]; return json({average:Math.round((agg.rows[0]?.avg||0)*10)/10,count:agg.rows[0]?.n||0,reviews:list.rows.map(r=>({id:r.id,rating:r.rating,comment:r.comment,author:r.author,createdAt:Number(r.created_at),verified:true,photos:ph.filter(p=>p.review_id===r.id).map(p=>p.id)}))}); }
     if(route==='GET /api/related') { const id=String(url.searchParams.get('id')||'').slice(0,60); const {rows}=await pool.query('SELECT * FROM products WHERE active=TRUE'); const t=rows.find(r=>r.id===id); return json({products:t?relatedProducts(t,rows).map(productPublic):[]}); }
     if(route==='GET /api/favorites') { requireAuth(req,auth,false); const {rows}=await pool.query('SELECT product_id FROM favorites WHERE user_id=$1 ORDER BY created_at DESC',[auth.row.user_id]); return json({ids:rows.map(r=>r.product_id)}); }
     if(route==='GET /api/my-returns') { requireAuth(req,auth,false); const {rows}=await pool.query('SELECT r.*, o.id AS oid FROM returns r JOIN orders o ON o.id=r.order_id WHERE o.user_id=$1 ORDER BY r.created_at DESC LIMIT 100',[auth.row.user_id]); return json({returns:rows.map(r=>({id:r.id,ref:String(r.order_id).slice(0,8).toUpperCase(),kind:r.kind,productName:r.product_name,size:r.size,reason:r.reason,status:r.status,decision:r.decision,createdAt:Number(r.created_at),updatedAt:Number(r.updated_at)}))}); }
@@ -1183,7 +1213,7 @@ export default async function handler(req) {
     if(route==='GET /api/admin/invoice') { requireAdmin(req,admin,false); const id=String(url.searchParams.get('id')||'').slice(0,60); const {pdf,number}=await invoicePdfFor(id); return pdfResponse(pdf,`facture-${number}.pdf`); }
     if(route==='GET /api/admin/order-events') { requireAdmin(req,admin,false); const id=String(url.searchParams.get('id')||'').slice(0,60); const {rows}=await pool.query('SELECT at,kind,detail FROM order_events WHERE order_id=$1 ORDER BY at DESC, id DESC LIMIT 100',[id]); return json({events:rows.map(r=>({at:Number(r.at),kind:r.kind,detail:r.detail}))}); }
     if(route==='GET /api/admin/returns') { requireAdmin(req,admin,false); const {rows}=await pool.query('SELECT r.*, o.customer_name, o.phone, o.whatsapp FROM returns r JOIN orders o ON o.id=r.order_id ORDER BY r.created_at DESC LIMIT 300'); return json({statuses:RETURN_STATUSES,returns:rows.map(r=>({id:r.id,orderId:r.order_id,ref:String(r.order_id).slice(0,8).toUpperCase(),customerName:r.customer_name,contact:r.whatsapp||r.phone||'',kind:r.kind,productId:r.product_id,productName:r.product_name,size:r.size,reason:r.reason,status:r.status,adminComment:r.admin_comment,decision:r.decision,refundAmount:Number(r.refund_amount),refundApplied:!!r.refund_applied,exchangeNote:r.exchange_note,createdAt:Number(r.created_at),updatedAt:Number(r.updated_at)}))}); }
-    if(route==='GET /api/admin/reviews') { requireAdmin(req,admin,false); const f=url.searchParams.get('filter')||'reported'; const where=f==='all'?'TRUE':f==='hidden'?"r.status='hidden'":'r.reports > 0'; const {rows}=await pool.query(`SELECT r.*, COALESCE(NULLIF(TRIM(CONCAT(p.brand,' ',p.name)),''),r.product_id) AS pname FROM reviews r LEFT JOIN products p ON p.id=r.product_id WHERE ${where} ORDER BY r.reports DESC, r.created_at DESC LIMIT 200`); return json({reviews:rows.map(r=>({id:r.id,productName:r.pname,author:r.author,rating:r.rating,comment:r.comment,status:r.status,reports:r.reports,reportReason:r.report_reason,createdAt:Number(r.created_at)}))}); }
+    if(route==='GET /api/admin/reviews') { requireAdmin(req,admin,false); const f=url.searchParams.get('filter')||'reported'; const where=f==='all'?'TRUE':f==='hidden'?"r.status='hidden'":'r.reports > 0'; const {rows}=await pool.query(`SELECT r.*, COALESCE(NULLIF(TRIM(CONCAT(p.brand,' ',p.name)),''),r.product_id) AS pname FROM reviews r LEFT JOIN products p ON p.id=r.product_id WHERE ${where} ORDER BY r.reports DESC, r.created_at DESC LIMIT 200`); const ph=rows.length?(await pool.query('SELECT id,review_id FROM review_photos WHERE review_id=ANY($1::text[])',[rows.map(r=>r.id)])).rows:[]; return json({reviews:rows.map(r=>({photos:ph.filter(p=>p.review_id===r.id).map(p=>p.id),id:r.id,productName:r.pname,author:r.author,rating:r.rating,comment:r.comment,status:r.status,reports:r.reports,reportReason:r.report_reason,createdAt:Number(r.created_at)}))}); }
     if(route==='GET /api/admin/carts') { requireAdmin(req,admin,false); const {rows}=await pool.query('SELECT c.user_id,c.items,c.updated_at,u.first_name,u.last_name,u.email,u.phone,u.whatsapp FROM carts c JOIN users u ON u.id=c.user_id WHERE u.deleted_at IS NULL AND jsonb_array_length(c.items)>0 ORDER BY c.updated_at DESC LIMIT 200'); const ids=[...new Set(rows.flatMap(r=>(r.items||[]).map(i=>String(i.id))))]; const pr=ids.length?(await pool.query('SELECT id,brand,name,price,quantity,size_stock,active FROM products WHERE id=ANY($1::text[])',[ids])).rows:[]; const pm=Object.fromEntries(pr.map(p=>[p.id,p])); return json({carts:rows.map(r=>{const items=(r.items||[]).map(i=>{const p=pm[String(i.id)];return {name:p?((p.brand?p.brand+' ':'')+p.name):'Article supprimé',size:i.size,qty:i.qty,unitPrice:p?Number(p.price):0,available:!!(p&&p.active&&inStock(p))};});return {userId:r.user_id,client:[r.first_name,r.last_name].filter(Boolean).join(' '),email:r.email,contact:r.whatsapp||r.phone||'',items,estimated:items.reduce((a,i)=>a+i.unitPrice*i.qty,0),updatedAt:Number(r.updated_at)};})}); }
     if(route==='GET /api/admin/dashboard') { requireAdmin(req,admin,false); const isoDay=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'')?v:null; const today=new Date(Date.now()+2*HOUR).toISOString().slice(0,10); const toD=isoDay(url.searchParams.get('to'))||today; const fromD=isoDay(url.searchParams.get('from'))||new Date(Date.parse(toD+'T00:00:00Z')-29*DAY).toISOString().slice(0,10); const from=Date.parse(fromD+'T00:00:00+02:00'), to=Date.parse(toD+'T00:00:00+02:00')+DAY; if(!Number.isFinite(from)||!Number.isFinite(to)||to<=from||to-from>370*DAY) throw new HttpError(400,'invalid_range','Période invalide (366 jours maximum).'); return json({fromDay:fromD,toDay:toD,...(await buildDashboard(from,to))}); }
     if(route==='GET /api/admin/text-keys') { requireAdmin(req,admin,false); return json({keys:TEXT_KEYS}); }
@@ -1536,6 +1566,8 @@ export default async function handler(req) {
         const values=[id,brand,name,price,old,typeof b.badge==='string'?b.badge.trim().slice(0,40)||null:null,b.free===true,color,ink,['blank','block','wave','campus','stripes','plain'].includes(b.print)?b.print:'blank',JSON.stringify(tags),typeof b.front==='string'?b.front.trim().slice(0,2000):'',typeof b.back==='string'?b.back.trim().slice(0,2000):'',quantity,JSON.stringify(sizes),JSON.stringify(normalizedStock),now,now];
         await pool.query(`INSERT INTO products (id,brand,name,price,old_price,badge,free,color,ink,print,tags,img_front,img_back,quantity,sizes,size_stock,active,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15::jsonb,$16::jsonb,TRUE,$17,$18) ON CONFLICT(id) DO UPDATE SET brand=EXCLUDED.brand,name=EXCLUDED.name,price=EXCLUDED.price,old_price=EXCLUDED.old_price,badge=EXCLUDED.badge,free=EXCLUDED.free,color=EXCLUDED.color,ink=EXCLUDED.ink,print=EXCLUDED.print,tags=EXCLUDED.tags,img_front=EXCLUDED.img_front,img_back=EXCLUDED.img_back,quantity=EXCLUDED.quantity,sizes=EXCLUDED.sizes,size_stock=EXCLUDED.size_stock,active=TRUE,updated_at=EXCLUDED.updated_at`,values);
         await pool.query('UPDATE products SET description=$1,img_mode=$2,gallery=$3::jsonb,size_type=$4 WHERE id=$5',[description,imgMode,JSON.stringify(gallery),sizeType,id]);
+        // Couleurs d’un même modèle : les articles qui partagent le même variantGroup sont reliés entre eux dans la boutique.
+        if(b.variantGroup!==undefined||b.colorName!==undefined){ const vg=typeof b.variantGroup==='string'&&/^[a-z0-9-]{1,60}$/i.test(b.variantGroup)?b.variantGroup:null; await pool.query('UPDATE products SET variant_group=$1,color_name=$2 WHERE id=$3',[vg,txt(b.colorName,40),id]); }
         if(supplierSet) await pool.query('UPDATE products SET supplier_id=$1 WHERE id=$2',[supplierVal,id]);
         if(costSet) await pool.query('UPDATE products SET cost_price=$1 WHERE id=$2',[costVal,id]);
         return json({ok:true,id});
@@ -1617,14 +1649,17 @@ export default async function handler(req) {
         return json({ok:true},200,cookies);
       }
       case '/api/reviews': {
-        const b=await readJson(req); requireAuth(req,auth,true); const uid=auth.row.user_id;
+        const b=await readJson(req,1800000); requireAuth(req,auth,true); const uid=auth.row.user_id;
         if(!allow('review:'+uid,20,DAY)) throw new HttpError(429,'rate_limited','Trop d’avis aujourd’hui. Réessaie demain.');
         const orderId=String(b.orderId||''), productId=String(b.productId||''), rating=Number(b.rating), comment=txt(b.comment,1000);
         if(!Number.isInteger(rating)||rating<1||rating>5) throw new HttpError(400,'invalid_rating','Choisis une note de 1 à 5.');
         const o=(await pool.query('SELECT * FROM orders WHERE id=$1 AND user_id=$2',[orderId,uid])).rows[0]; if(!o) throw new HttpError(404,'order_not_found','Commande introuvable.');
         if(!orderIsPaid(o)||!(o.items||[]).some(i=>String(i.id)===productId&&!i.cancelled)) throw new HttpError(403,'not_purchased','Seuls les clients ayant acheté cet article peuvent donner leur avis.');
         const u=(await pool.query('SELECT first_name,last_name FROM users WHERE id=$1',[uid])).rows[0];
-        try { await pool.query("INSERT INTO reviews (id,product_id,order_id,user_id,author,rating,comment,status,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'published',$8)",[crypto.randomUUID(),productId,orderId,uid,reviewAuthor(u),rating,comment,Date.now()]); }
+        // Photos (3 max) : images JPEG/PNG/WebP compressées par le navigateur, envoyées en data-URL, 400 Ko maximum chacune.
+        const photos=(Array.isArray(b.photos)?b.photos:[]).slice(0,3).map(s=>{ const m=typeof s==='string'?s.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+\/]+={0,2})$/):null; if(!m||m[2].length>550000) throw new HttpError(400,'invalid_photo','Photo invalide ou trop lourde (400 Ko maximum).'); return {mime:m[1],data:m[2]}; });
+        const reviewId=crypto.randomUUID();
+        try { await pool.query("INSERT INTO reviews (id,product_id,order_id,user_id,author,rating,comment,status,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'published',$8)",[reviewId,productId,orderId,uid,reviewAuthor(u),rating,comment,Date.now()]); for(const p of photos) await pool.query('INSERT INTO review_photos (id,review_id,mime,data,created_at) VALUES ($1,$2,$3,$4,$5)',[crypto.randomUUID(),reviewId,p.mime,p.data,Date.now()]); }
         catch(e) { if(e.code==='23505') throw new HttpError(409,'already_reviewed','Tu as déjà donné ton avis sur cet article pour cette commande.'); throw e; }
         return json({ok:true},201,cookies);
       }
@@ -1681,19 +1716,24 @@ export default async function handler(req) {
           const unitPrice=Number(p.price);
           items.push({id:key,name:(p.brand?p.brand+' ':'')+p.name,size,qty,unitPrice,total:unitPrice*qty,unitCost:p.cost_price==null?null:Number(p.cost_price),supplierId:p.supplier_id||null});
         }
-        const itemCount=items.reduce((s,x)=>s+x.qty,0); if(itemCount===3 && items.some(x=>x.unitPrice<19500)) throw new HttpError(400,'minimum_item_price','Pour une commande de 3 articles, chaque article doit coûter au moins 19 500 FC.'); const stg=settingsFromValue((await pool.query('SELECT value FROM site_settings WHERE key=$1',[SETTINGS_KEY])).rows[0]?.value); const subtotal=items.reduce((s,x)=>s+x.total,0), delivery=subtotal>=stg.freeDeliveryThreshold?0:stg.deliveryFee, total=subtotal+delivery, id=crypto.randomUUID();
+        const itemCount=items.reduce((s,x)=>s+x.qty,0); if(itemCount===3 && items.some(x=>x.unitPrice<19500)) throw new HttpError(400,'minimum_item_price','Pour une commande de 3 articles, chaque article doit coûter au moins 19 500 FC.'); const stg=settingsFromValue((await pool.query('SELECT value FROM site_settings WHERE key=$1',[SETTINGS_KEY])).rows[0]?.value); const subtotal=items.reduce((s,x)=>s+x.total,0), delivery=subtotal>=stg.freeDeliveryThreshold?0:stg.deliveryFee, grossTotal=subtotal+delivery, id=crypto.randomUUID();
+        // Points de fidélité : 100 points = 5 000 FC de réduction (un seul bon par commande, le total doit rester supérieur à la réduction).
+        let lpUsed=0, lDisc=0;
+        if(b.useLoyalty===true){ if(grossTotal<=LOYALTY.reward) throw new HttpError(400,'loyalty_total_too_low','Le total de la commande doit dépasser '+LOYALTY.reward.toLocaleString('fr-FR')+' FC pour utiliser tes points.'); const lo=await loyaltyFor(pool,auth.row.user_id); if(lo.points<LOYALTY.redeemAt) throw new HttpError(400,'loyalty_insufficient','Tu n’as pas assez de points (il en faut '+LOYALTY.redeemAt+').'); lpUsed=LOYALTY.redeemAt; lDisc=LOYALTY.reward; }
+        const total=grossTotal-lDisc;
         // Réservation atomique : verrou des produits, vérification du stock réel, retenue et création de la commande dans UNE transaction.
         { const client=await pool.connect(); let destroy=false;
           try { await client.query('BEGIN'); await takeStock(client,items);
+            if(lpUsed){ await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['loyalty:'+auth.row.user_id]); const lo2=await loyaltyFor(client,auth.row.user_id); if(lo2.points<LOYALTY.redeemAt) throw new HttpError(400,'loyalty_insufficient','Tu n’as pas assez de points (il en faut '+LOYALTY.redeemAt+').'); }
             const nowTs=Date.now();
-            await client.query("INSERT INTO orders (id,user_id,customer_name,customer_email,phone,address,items,total,status,created_at,stock_state,reserved_until,whatsapp,payment_method) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,'reserved',$11,$12,$13)",[id,auth.row.user_id,fullName,auth.row.email,phone,address,JSON.stringify(items),total,'En attente',nowTs,payMethod==='cash'?null:nowTs+RESERVATION_MS,whatsapp,payMethod]);
+            await client.query("INSERT INTO orders (id,user_id,customer_name,customer_email,phone,address,items,total,status,created_at,stock_state,reserved_until,whatsapp,payment_method,loyalty_points_used,loyalty_discount) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,'reserved',$11,$12,$13,$14,$15)",[id,auth.row.user_id,fullName,auth.row.email,phone,address,JSON.stringify(items),total,'En attente',nowTs,payMethod==='cash'?null:nowTs+RESERVATION_MS,whatsapp,payMethod,lpUsed,lDisc]);
             await client.query("UPDATE users SET whatsapp=$1 WHERE id=$2 AND whatsapp=''",[whatsapp,auth.row.user_id]); await client.query('DELETE FROM carts WHERE user_id=$1',[auth.row.user_id]);
             await client.query('COMMIT'); }
           catch(e) { try { await client.query('ROLLBACK'); } catch { destroy=true; } throw e; }
           finally { client.release(destroy); } }
         await notifyAdminOrder(id,'new');
         if(payMethod==='cash') { await logOrderEvent(id,'order','Commande à payer en espèces à la réception'); await sendOrderConfirmation(id); }
-        return json({ok:true,ref:id.slice(0,8).toUpperCase(),total,paymentMethod:payMethod},201,cookies);
+        return json({ok:true,ref:id.slice(0,8).toUpperCase(),total,loyaltyDiscount:lDisc,paymentMethod:payMethod},201,cookies);
       }
       case '/api/register': {
         if(!allow('reg:'+ip,5,HOUR)) throw new HttpError(429,'rate_limited','Trop de créations de compte. Réessaie plus tard.');
