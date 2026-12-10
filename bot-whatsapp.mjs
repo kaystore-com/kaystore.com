@@ -212,7 +212,10 @@ function nettoyer() {
 
 // ─────────────── 5. ENVOI WHATSAPP ───────────────
 async function envoyerTexte(vers, texte) {
-  const { WHATSAPP_TOKEN, WHATSAPP_PHONE_ID } = process.env;
+  // On retire les caractères invisibles qui se glissent parfois en copiant depuis Meta
+  const WHATSAPP_TOKEN = (process.env.WHATSAPP_TOKEN || '').replace(/[^\x21-\x7E]/g, '');
+  const WHATSAPP_PHONE_ID = (process.env.WHATSAPP_PHONE_ID || '').replace(/\D/g, '');
+  vers = String(vers).replace(/\D/g, '');
   if (!WHATSAPP_TOKEN || !WHATSAPP_PHONE_ID) {
     console.error('[bot] WHATSAPP_TOKEN ou WHATSAPP_PHONE_ID manquant');
     return;
