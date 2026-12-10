@@ -1,12 +1,11 @@
 // bot-whatsapp.mjs — Assistant automatique WhatsApp pour KAY-STORE
 // Version 100 % gratuite : menu + mots-clés (aucune IA payante).
 //
-// Utilisation dans ton serveur Express (ex. dans server.mjs) :
+// Utilisation dans server.mjs (serveur Node.js standard, sans Express) :
 //
-//   import express from 'express';
-//   import registerWhatsAppBot from './bot-whatsapp.mjs';
-//   const app = express();
-//   registerWhatsAppBot(app, express);
+//   import { handleWhatsAppWebhook } from './bot-whatsapp.mjs';
+//   ... dans la fonction du createServer, tout au début :
+//   if (await handleWhatsAppWebhook(req, res)) return;
 //
 // Variables d'environnement à créer sur Render :
 //   WHATSAPP_TOKEN     jeton d'accès de l'API WhatsApp Cloud (Meta)
@@ -306,67 +305,108 @@ async function notifierProprietaire(numeroClient, nom, texte) {
   );
 }
 
-// ─────────────── 7. ROUTES EXPRESS ───────────────
-export default function registerWhatsAppBot(app, express) {
-  const chemin = '/webhook/whatsapp';
+// ─────────────── 7. ROUTE WEBHOOK (serveur Node.js « http » standard) ───────────────
+function lireCorps(req, limite = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const morceaux = [];
+    let taille = 0;
+    req.on('data', (c) => {
+      taille += c.length;
+      if (taille > limite) {
+        reject(new Error('Corps trop gros'));
+        req.destroy();
+        return;
+      }
+      morceaux.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(morceaux)));
+    req.on('error', reject);
+  });
+}
+
+function traiterEvenement(body) {
+  nettoyer();
+  const valeurs = (body?.entry || []).flatMap((e) => (e.changes || []).map((c) => c.value));
+  for (const v of valeurs) {
+    const noms = Object.fromEntries((v?.contacts || []).map((c) => [c.wa_id, c.profile?.name]));
+    for (const m of v?.messages || []) {
+      if (dejaTraites.has(m.id)) continue;
+      dejaTraites.set(m.id, Date.now());
+
+      let texte = '';
+      if (m.type === 'text') texte = m.text?.body || '';
+      else if (m.type === 'interactive') texte = m.interactive?.button_reply?.title || m.interactive?.list_reply?.title || '';
+      else {
+        // image, audio, document… : on transmet à l'équipe
+        enAttenteHumain.set(m.from, Date.now() + SILENCE_HUMAIN_MS);
+        notifierProprietaire(m.from, noms[m.from], `[${m.type}] reçu`).catch(console.error);
+        envoyerTexte(m.from, 'Merci, bien reçu 🙏 Un membre de l\'équipe regarde ça et te répond ici.').catch(console.error);
+        continue;
+      }
+      traiterMessage(m.from, noms[m.from], texte).catch((e) => console.error('[bot]', e));
+    }
+  }
+}
+
+// Renvoie true si la requête était pour le bot (déjà traitée), false sinon.
+export async function handleWhatsAppWebhook(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  if (url.pathname !== '/webhook/whatsapp') return false;
 
   // Vérification du webhook par Meta (une seule fois, à la configuration)
-  app.get(chemin, (req, res) => {
-    const { 'hub.mode': mode, 'hub.verify_token': token, 'hub.challenge': challenge } = req.query;
+  if (req.method === 'GET') {
+    const mode = url.searchParams.get('hub.mode');
+    const token = url.searchParams.get('hub.verify_token');
+    const challenge = url.searchParams.get('hub.challenge');
     if (mode === 'subscribe' && token && token === process.env.VERIFY_TOKEN) {
-      return res.status(200).send(challenge);
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end(challenge || '');
+    } else {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      res.end('Forbidden');
     }
-    return res.sendStatus(403);
-  });
+    return true;
+  }
 
   // Réception des messages
-  app.post(
-    chemin,
-    express.json({
-      verify: (req, _res, buf) => {
-        req.rawBody = buf; // nécessaire pour vérifier la signature
-      },
-    }),
-    (req, res) => {
-      // Signature Meta (si APP_SECRET est défini)
-      const secret = process.env.APP_SECRET;
-      if (secret) {
-        const recu = req.get('x-hub-signature-256') || '';
-        const attendu =
-          'sha256=' + crypto.createHmac('sha256', secret).update(req.rawBody || '').digest('hex');
-        const a = Buffer.from(recu);
-        const b = Buffer.from(attendu);
-        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.sendStatus(401);
-      }
+  if (req.method === 'POST') {
+    let brut;
+    try {
+      brut = await lireCorps(req);
+    } catch {
+      res.writeHead(413);
+      res.end();
+      return true;
+    }
 
-      // On répond tout de suite à Meta, puis on traite en arrière-plan
-      res.sendStatus(200);
-
-      try {
-        nettoyer();
-        const valeurs = (req.body?.entry || []).flatMap((e) => (e.changes || []).map((c) => c.value));
-        for (const v of valeurs) {
-          const noms = Object.fromEntries((v?.contacts || []).map((c) => [c.wa_id, c.profile?.name]));
-          for (const m of v?.messages || []) {
-            if (dejaTraites.has(m.id)) continue;
-            dejaTraites.set(m.id, Date.now());
-
-            let texte = '';
-            if (m.type === 'text') texte = m.text?.body || '';
-            else if (m.type === 'interactive') texte = m.interactive?.button_reply?.title || m.interactive?.list_reply?.title || '';
-            else {
-              // image, audio, document… : on transmet à l'équipe
-              enAttenteHumain.set(m.from, Date.now() + SILENCE_HUMAIN_MS);
-              notifierProprietaire(m.from, noms[m.from], `[${m.type}] reçu`).catch(console.error);
-              envoyerTexte(m.from, 'Merci, bien reçu 🙏 Un membre de l\'équipe regarde ça et te répond ici.').catch(console.error);
-              continue;
-            }
-            traiterMessage(m.from, noms[m.from], texte).catch((e) => console.error('[bot]', e));
-          }
-        }
-      } catch (e) {
-        console.error('[bot] Erreur webhook', e);
+    // Signature Meta (si APP_SECRET est défini)
+    const secret = process.env.APP_SECRET;
+    if (secret) {
+      const recu = req.headers['x-hub-signature-256'] || '';
+      const attendu = 'sha256=' + crypto.createHmac('sha256', secret).update(brut).digest('hex');
+      const a = Buffer.from(recu);
+      const b = Buffer.from(attendu);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        res.writeHead(401);
+        res.end();
+        return true;
       }
     }
-  );
+
+    // On répond tout de suite à Meta, puis on traite en arrière-plan
+    res.writeHead(200);
+    res.end();
+    try {
+      traiterEvenement(JSON.parse(brut.toString('utf8')));
+    } catch (e) {
+      console.error('[bot] Erreur webhook', e);
+    }
+    return true;
+  }
+
+  res.writeHead(405);
+  res.end();
+  return true;
 }
+
+export default handleWhatsAppWebhook;

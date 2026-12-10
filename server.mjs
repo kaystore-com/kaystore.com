@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import apiHandler from './fonctions/api.mjs';
+import { handleWhatsAppWebhook } from './bot-whatsapp.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -117,6 +118,7 @@ async function sendStatic(req, res) {
 
 const server = createServer(async (req, res) => {
   try {
+    if (await handleWhatsAppWebhook(req, res)) return;
     const pathname = new URL(req.url || '/', 'http://localhost').pathname;
     if (pathname === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end('ok');
