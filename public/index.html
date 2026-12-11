@@ -13,6 +13,12 @@
 <meta property="og:title" content="KAY-STORE – Boutique streetwear : vêtements, chaussures et accessoires">
 <meta property="og:description" content="Une sélection streetwear de hauts, pantalons, chaussures et accessoires, livrée chez toi.">
 <meta property="og:locale" content="fr_FR">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#F1F2F4">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="KAY-STORE">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <script>
   // Applique le thème avant l'affichage pour éviter un flash blanc
   (function () {
@@ -20,6 +26,7 @@
       var t = localStorage.getItem('os-theme');
       if (t !== 'dark') t = 'light';
       document.documentElement.setAttribute('data-theme', t);
+      var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t === 'dark' ? '#0E0F12' : '#F1F2F4');
     } catch (e) {}
   })();
 </script>
@@ -54,6 +61,21 @@
   }
   html { font-size: 15px; scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
   body { overflow-x: clip; font-family: 'Instrument Sans', system-ui, sans-serif; background: var(--bg); color: var(--ink); transition: background-color .3s, color .3s; }
+  /* ===== Bannière « installer l'application » : petite, en bas à gauche, fermable ===== */
+  #installBanner { position: fixed; left: .75rem; bottom: .75rem; z-index: 30; max-width: min(24rem, calc(100% - 6rem)); display: none; align-items: center; gap: .6rem;
+    padding: .5rem .5rem .5rem .75rem; border-radius: 1rem; background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+    box-shadow: 0 6px 24px rgba(0,0,0,.16); font-size: .8rem; line-height: 1.25; opacity: 0; transform: translateY(12px); transition: opacity .35s, transform .35s; }
+  #installBanner.is-on { display: flex; }
+  #installBanner.is-in { opacity: 1; transform: none; }
+  #installBanner img { width: 30px; height: 30px; flex: none; border-radius: 50%; }
+  #installBanner .ib-text { min-width: 0; }
+  #installBanner .ib-text strong { display: block; font-size: .8rem; }
+  #installBanner .ib-text span { display: block; color: var(--muted); font-size: .72rem; }
+  #installBanner .ib-go { flex: none; height: 32px; padding: 0 .85rem; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 700; font-size: .78rem; cursor: pointer; }
+  #installBanner .ib-x { flex: none; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.1rem; line-height: 1; cursor: pointer; }
+  #installBanner .ib-x:hover { background: var(--line); }
+  @media (prefers-reduced-motion: reduce) { #installBanner { transition: none; } }
+  @media print { #installBanner { display: none !important; } }
   /* ===== Logo : le K du nom est remplacé par le logo (cercle bleu) ===== */
   .brand { display: inline-flex; align-items: center; white-space: nowrap; color: var(--ink); }
   .brand-k { height: 1.3em; width: auto; aspect-ratio: 1238 / 1216; flex: none; margin-right: .06em; }
@@ -170,7 +192,8 @@
     <a href="#faq" class="block py-3 border-b border-line">FAQ</a>
     <a href="#apropos" class="block py-3 border-b border-line">À propos</a>
     <button id="accountBtnM" class="block w-full text-left py-3 border-b border-line">Mon compte</button>
-    <button id="themeBtnM" type="button" class="block w-full text-left py-3">Mode sombre / clair</button>
+    <button id="themeBtnM" type="button" class="block w-full text-left py-3 border-b border-line">Mode sombre / clair</button>
+    <button id="installLinkM" type="button" class="hidden w-full text-left py-3 text-accent">Installer l’application</button>
   </nav>
 </header>
 
@@ -368,6 +391,7 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between text-sm text-muted">
       <p>© 2026 KAY-STORE. Tous droits réservés.</p>
       <div class="flex flex-wrap gap-x-5 gap-y-2">
+        <button id="installLink" type="button" class="hidden hover:text-ink underline-offset-4 hover:underline">Installer l’application</button>
         <button class="legalBtn hover:text-ink underline-offset-4 hover:underline" data-doc="mentions">Mentions légales</button>
         <button class="legalBtn hover:text-ink underline-offset-4 hover:underline" data-doc="cgv">Conditions de vente</button>
         <button class="legalBtn hover:text-ink underline-offset-4 hover:underline" data-doc="privacy">Confidentialité</button>
@@ -453,6 +477,13 @@
 </dialog>
 
 <a id="whatsappHelp" href="https://wa.me/243906049174?text=Bonjour%20KAY-STORE%2C%20j%E2%80%99ai%20besoin%20d%E2%80%99aide%20avec%20ma%20commande." target="_blank" rel="noopener noreferrer" class="fixed bottom-3 right-3 z-30 inline-flex items-center gap-1.5 rounded-full bg-green-600/90 text-white font-semibold text-[11px] shadow-md px-3 py-1.5 opacity-90 hover:opacity-100" aria-label="Obtenir de l’aide sur WhatsApp"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.800A8 8 0 1 1 21 12z"/></svg>Aide</a>
+
+<div id="installBanner" role="region" aria-label="Installer l’application KAY-STORE">
+  <img src="/icons/icon-192.png" alt="" width="30" height="30">
+  <div class="ib-text"><strong>KAY-STORE sur ton écran</strong><span id="installHint">Accès direct, sans rien télécharger.</span></div>
+  <button type="button" class="ib-go" id="installGo">Installer</button>
+  <button type="button" class="ib-x" id="installClose" aria-label="Fermer">×</button>
+</div>
 
 <div id="toast" class="fixed left-1/2 bottom-6 -translate-x-1/2 z-[60] bg-inv text-invink text-sm font-semibold px-5 py-3 rounded-full opacity-0 pointer-events-none transition-opacity duration-300 max-w-[calc(100%-2rem)] text-center" role="status" aria-live="polite"></div>
 
@@ -1632,6 +1663,85 @@
   favLocalLoad().forEach(i => FAV.add(i)); refreshFavUI(); applyTexts();
 
   loadSettings();
+})();
+</script>
+<script>
+/* Application web (PWA) : enregistrement du service worker et invitation discrète à l'installer */
+(function () {
+  'use strict';
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js').catch(function () {}); });
+  }
+  var $ = function (s) { return document.querySelector(s); };
+  var banner = $('#installBanner'); if (!banner) return;
+  var go = $('#installGo'), hint = $('#installHint');
+  var KEY_DISMISS = 'kay-install-dismissed', KEY_DONE = 'kay-installed', PAUSE_MS = 14 * 86400000, DELAY_MS = 30000;
+  var deferred = null, shown = false, ios = false;
+
+  function store(get, k, v) { try { return get ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch (e) { return null; } }
+  var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  var ua = navigator.userAgent || '';
+  ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (standalone) { store(false, KEY_DONE, '1'); return; }          // déjà installée : on ne montre rien
+  if (store(true, KEY_DONE)) return;
+
+  function installable() { return !!deferred || ios; }
+  function links(on) { ['#installLink', '#installLinkM'].forEach(function (id) { var el = $(id); if (el) el.classList.toggle('hidden', !on); }); }
+  function busy() {  // ne jamais gêner : panier, fenêtres ouvertes, saisie en cours
+    var drawer = $('#drawer'); var a = document.activeElement;
+    return !!document.querySelector('dialog[open]') || (drawer && drawer.getAttribute('aria-hidden') === 'false') ||
+      (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  }
+  function show(force) {
+    if (!installable() || shown && !force) return;
+    shown = true;
+    if (ios && !deferred) { hint.textContent = 'Touche Partager, puis « Sur l’écran d’accueil ».'; go.style.display = 'none'; }
+    else { hint.textContent = 'Accès direct, sans rien télécharger.'; go.style.display = ''; }
+    banner.classList.add('is-on');
+    requestAnimationFrame(function () { requestAnimationFrame(function () { banner.classList.add('is-in'); }); });
+  }
+  function hide(rememberDismiss) {
+    banner.classList.remove('is-in');
+    setTimeout(function () { banner.classList.remove('is-on'); }, 380);
+    if (rememberDismiss) store(false, KEY_DISMISS, String(Date.now()));
+  }
+  function dismissedRecently() { var t = Number(store(true, KEY_DISMISS)); return t && Date.now() - t < PAUSE_MS; }
+
+  function schedule() {
+    if (dismissedRecently()) return;
+    var tries = 0;
+    setTimeout(function tick() {
+      if (shown || !installable()) return;
+      if (busy() && tries++ < 12) return setTimeout(tick, 10000);   // on réessaie plus tard, sans insister
+      if (!busy()) show(false);
+    }, DELAY_MS);
+  }
+
+  function install() {
+    if (deferred) {
+      var p = deferred; deferred = null;
+      p.prompt();
+      p.userChoice.then(function (c) { hide(c.outcome !== 'accepted'); links(false); }).catch(function () { hide(true); });
+    } else if (ios) { show(true); }
+  }
+
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; links(true); schedule(); });
+  window.addEventListener('appinstalled', function () { store(false, KEY_DONE, '1'); deferred = null; hide(false); links(false); });
+  if (ios) { links(true); schedule(); }
+
+  go.addEventListener('click', install);
+  $('#installClose').addEventListener('click', function () { hide(true); });
+  ['#installLink', '#installLinkM'].forEach(function (id) {
+    var el = $(id); if (!el) return;
+    el.addEventListener('click', function () { var m = $('#mobileMenu'); if (m) m.classList.add('hidden'); if (deferred) install(); else show(true); });
+  });
+
+  // La couleur de la barre du navigateur suit le mode clair / sombre du site
+  var meta = document.querySelector('meta[name="theme-color"]');
+  if (meta && window.MutationObserver) {
+    new MutationObserver(function () { meta.setAttribute('content', document.documentElement.getAttribute('data-theme') === 'dark' ? '#0E0F12' : '#F1F2F4'); })
+      .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }
 })();
 </script>
 </body>
