@@ -53,7 +53,7 @@
     --line: rgba(255,255,255,.16); --accent: #4A5BFF; --deep: #181A20; --inv: #F2F3F5; --invink: #000000;
   }
   html { font-size: 15px; scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
-  body { font-family: 'Instrument Sans', system-ui, sans-serif; background: var(--bg); color: var(--ink); transition: background-color .3s, color .3s; }
+  body { overflow-x: clip; font-family: 'Instrument Sans', system-ui, sans-serif; background: var(--bg); color: var(--ink); transition: background-color .3s, color .3s; }
   /* ===== Logo : le K du nom est remplacé par le logo (cercle bleu) ===== */
   .brand { display: inline-flex; align-items: center; white-space: nowrap; color: var(--ink); }
   .brand-k { height: 1.3em; width: auto; aspect-ratio: 1238 / 1216; flex: none; margin-right: .06em; }
@@ -115,12 +115,12 @@
 
 <!-- ============ NAVBAR ============ -->
 <header class="glass sticky top-0 z-40 border-b border-line">
-  <div class="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center gap-2 sm:gap-4">
-    <button id="menuBtn" class="lg:hidden p-2 -ml-2" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="mobileMenu">
+  <div class="max-w-7xl mx-auto px-2 sm:px-6 h-16 flex items-center gap-0.5 sm:gap-4">
+    <button id="menuBtn" class="lg:hidden shrink-0 p-1.5 -ml-1 sm:p-2 sm:-ml-2" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="mobileMenu">
       <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
 
-    <a href="#top" class="brand display text-lg sm:text-xl shrink-0" aria-label="KAY-STORE, accueil"><svg class="brand-k" viewBox="16 1 1238 1216" aria-hidden="true" focusable="false"><use href="#kay-k"/></svg><span>AY-STORE</span></a>
+    <a href="#top" class="brand display text-base sm:text-xl shrink-0" aria-label="KAY-STORE, accueil"><svg class="brand-k" viewBox="16 1 1238 1216" aria-hidden="true" focusable="false"><use href="#kay-k"/></svg><span>AY-STORE</span></a>
 
     <nav class="hidden lg:flex items-center gap-7 ml-8 text-[13px] font-semibold" aria-label="Navigation principale">
       <a href="#produits" data-filter="nouveautes" class="navlink hover:text-accent">Nouveautés</a>
@@ -136,22 +136,22 @@
       <input id="searchInput" type="search" placeholder="Rechercher un article" aria-label="Rechercher un article" class="w-full bg-transparent outline-none px-3 text-sm placeholder:text-muted">
     </form>
 
-    <div class="flex items-center ml-auto md:ml-0">
-      <button id="searchToggle" class="md:hidden p-2" aria-label="Rechercher">
+    <div class="flex items-center ml-auto md:ml-0 shrink-0">
+      <button id="searchToggle" class="md:hidden p-1.5 sm:p-2" aria-label="Rechercher">
         <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15.5 15.5l5 5"/></svg>
       </button>
-      <button id="themeBtn" class="p-2 hover:text-accent" aria-label="Passer en mode sombre" aria-pressed="false">
+      <button id="themeBtn" class="p-1.5 sm:p-2 hover:text-accent max-[349px]:hidden" aria-label="Passer en mode sombre" aria-pressed="false">
         <svg class="icon-moon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.800A9 9 0 1 1 11.200 3a7 7 0 0 0 9.800 9.800z"/></svg>
         <svg class="icon-sun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg>
       </button>
-      <button id="favBtn" class="relative p-2 hover:text-accent" aria-label="Mes favoris">
+      <button id="favBtn" class="relative p-1.5 sm:p-2 hover:text-accent" aria-label="Mes favoris">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-4.6-9.3-9.1C1.1 8.700 3 5 6.500 5c2 0 3.600 1.100 5.500 3 1.900-1.900 3.500-3 5.500-3C21 5 22.900 8.700 21.300 11.900 19 16.400 12 21 12 21z"/></svg>
         <span id="favCount" class="hidden absolute -top-0.5 -right-0.5 min-w-[1.25rem] h-5 px-1 rounded-full bg-accent text-white text-xs font-bold grid place-items-center">0</span>
       </button>
-      <button id="accountBtn" class="block p-2 hover:text-accent" aria-label="Mon compte">
+      <button id="accountBtn" class="block p-1.5 sm:p-2 hover:text-accent" aria-label="Mon compte">
         <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.400 3.600-7 8-7s8 2.600 8 7"/></svg>
       </button>
-      <button id="cartBtn" class="relative p-2 hover:text-accent" aria-label="Ouvrir le panier">
+      <button id="cartBtn" class="relative p-1.5 sm:p-2 hover:text-accent" aria-label="Ouvrir le panier">
         <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.200 11.200a2 2 0 0 1-2 1.800H8.200a2 2 0 0 1-2-1.800L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>
         <span id="cartCount" class="absolute -top-0.5 -right-0.5 min-w-[1.25rem] h-5 px-1 rounded-full bg-accent text-white text-xs font-bold grid place-items-center">0</span>
       </button>
@@ -169,7 +169,8 @@
     <a href="#livraison" class="block py-3 border-b border-line">Livraison</a>
     <a href="#faq" class="block py-3 border-b border-line">FAQ</a>
     <a href="#apropos" class="block py-3 border-b border-line">À propos</a>
-    <button id="accountBtnM" class="block w-full text-left py-3">Mon compte</button>
+    <button id="accountBtnM" class="block w-full text-left py-3 border-b border-line">Mon compte</button>
+    <button id="themeBtnM" type="button" class="block w-full text-left py-3">Mode sombre / clair</button>
   </nav>
 </header>
 
@@ -1086,6 +1087,7 @@
   $('#accountBtn').addEventListener('click', openAccount);
   $('#deliveryAccountBtn')?.addEventListener('click',()=>$('#accountBtn')?.click());
   $('#accountBtnM').addEventListener('click', () => { $('#mobileMenu').classList.add('hidden'); openAccount(); });
+  $('#themeBtnM').addEventListener('click', () => { $('#mobileMenu').classList.add('hidden'); $('#themeBtn').click(); });
   // Panier -> Mes commandes : ferme le panier et ouvre directement le suivi des commandes (achetées et en cours)
   $('#cartOrdersBtn').addEventListener('click', async () => {
     closeCart();
