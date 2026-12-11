@@ -1,0 +1,16 @@
+KAY-STORE - application installable (PWA)
+
+Copie ces fichiers dans ton projet (celui qui est sur GitHub / Render), en gardant les dossiers :
+
+  server.mjs                      -> a la racine du projet (remplace l'ancien)
+  public/index.html               -> remplace l'ancien index.html
+  public/sw.js                    -> nouveau
+  public/manifest.webmanifest     -> nouveau
+  public/offline.html             -> nouveau
+  public/icons/*                  -> nouveau dossier (icones)
+
+Verifie que ton projet contient bien :
+  fonctions/api.mjs   et   bot-whatsapp.mjs   (server.mjs les importe)
+  public/admin.html   (ne pas le supprimer)
+
+Puis commit + push : Render redeploie tout seul.

@@ -16,6 +16,7 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -110,6 +111,8 @@ async function sendStatic(req, res) {
     res.setHeader('Content-Type', MIME[path.extname(target).toLowerCase()] || 'application/octet-stream');
     res.setHeader('Content-Length', data.length);
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Le service worker et le manifeste doivent toujours être revérifiés (mises à jour de l'application web).
+    if (['sw.js', 'manifest.webmanifest'].includes(path.basename(target))) res.setHeader('Cache-Control', 'no-cache');
     res.end(req.method === 'HEAD' ? undefined : data);
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
